@@ -14,6 +14,18 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.14.0 — EL CALCE QUE NO SE RINDE. El log del teléfono
+// reveló dos trampas del resolutor de manga: (1) cuando la fuente trae
+// ids (o el mapa los da) pero AniList responde 404 con esos ids — ids
+// muertos que MangaDex a veces publica en sus enlaces, verificado en
+// vivo (el 211878 de «Un Gato Tranquilo» no existe) —, el código JAMÁS
+// intentaba la búsqueda por título: el «else if» la dejaba fuera. Ahora,
+// si el camino por ids no da fruto, se sigue con el título. (2) El puente
+// de MangaDex buscaba con los signos del título (¡¿!?"…) y MangaDex NO
+// halla series con ellos: «Watashi no koto suki janakatta no ka yo!?:»
+// existía (al 200432, mal 191089, verificado sin los signos) y la
+// búsqueda con signos fallaba. Ahora una segunda pasada busca sin
+// signos. Y el mapa de títulos gana su entrada nueva de esta tanda.
 // AniTrack v0.13.5 — EL ALMACÉN ES DE TEXTO. El contrato oficial (kino.d.ts)
 // dice que kino.storage solo guarda cadenas (set pide `value: string`, get
 // devuelve `string | null`) y que su TTL máximo son 30 días (2.592.000.000
@@ -149,7 +161,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.13.5";
+const VERSION = "0.14.0";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -267,7 +279,6 @@ function unirToken(objeto) {
 // Token de AniList: primero la dirección pegada (método nuevo), y si no,
 // las tres partes del método antiguo.
 function tokenAniList() {
-                                                            
   // v0.9.0 — primero el token capturado por la ventanita de la pantalla.
   let auto = "";
   try { auto = String(kino.storage.get("alTokenAuto") || ""); } catch (e) { auto = ""; }
@@ -675,7 +686,6 @@ async function enAniList(token, { anilistId, progress, status }) {
 
 // El verificador PKCE de MAL: el reto del link de autorización es ESTE
 // MISMO texto (MAL solo soporta el método "plain": reto = verificador).
-                                                                 
 const MAL_VERIFIER = "Wy6~bfhephcek4z8A9NsmgdVH-Ie1wBEJsWknXoS~0Kn6Yqn5cWjEEkdu2LiBKfg";
 
 // El token de MAL vence (31 días): con el refresh token se renueva solo.
@@ -722,7 +732,6 @@ async function malToken() {
       e2.status = e2.message;
       throw e2;
     }
-                                        
     if (r.access_token && r.refresh_token) {
       // El access token de MAL vive 1 hora: se cachea la mitad de su vida
       // real (en milisegundos), con un mínimo de un minuto.
@@ -774,7 +783,6 @@ async function malToken() {
 }
 
 async function enMAL(malId, { progress, status }) {
-                                        
   await null;
   const enviar = async (token) => {
     return kino.fetch("https://api.myanimelist.net/v2/anime/" + malId + "/my_list_status", {
@@ -828,7 +836,13 @@ async function resolverManga(anilistId, malId, title, token) {
     } catch (e) {
       kino.log("manga: resolver por id falló:", String((e && e.message) || e).slice(0, 120));
     }
-  } else if (title) {
+  }
+  // v0.14.0 — si el camino por ids no dio fruto y hay título, SE SIGUE
+  // con el título. El «else if» viejo lo dejaba fuera: ids muertos
+  // (MangaDex publica enlaces de vez en cuando que ya no existen, como
+  // el 211878 de «Un Gato Tranquilo») dejaban la serie sin hallar
+  // aunque por su nombre sí estaba.
+  if (!media && title) {
     try {
       const r = await fetchJson("https://graphql.anilist.co", {
         method: "POST", headers: headers,
@@ -860,7 +874,6 @@ async function resolverManga(anilistId, malId, title, token) {
   }
   if (!media) return null;
   return {
-
     anilist: media.id || null,
     mal: media.idMal || null,
     titulo: (media.title && media.title.romaji) || title,
@@ -874,7 +887,6 @@ async function resolverManga(anilistId, malId, title, token) {
 // es PATCH con num_chapters_read (el de anime era PUT con episodios).
 async function enMangaMAL(malId, progress, status) {
   await null;
-
   const enviar = async (token) => {
     return kino.fetch("https://api.myanimelist.net/v2/manga/" + malId + "/my_list_status", {
       method: "PATCH",
@@ -924,6 +936,13 @@ function normTitulo(s) {
   return out.replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+// v0.14.0 — el título SIN los signos que MangaDex no traga en la
+// búsqueda («!?», «¡¿», comillas…): norma para BUSCAR, no para
+// comparar (la comparación ya es signa-neutral vía normTitulo).
+function tituloSinSignos(t) {
+  return String(t || "").replace(/[!?¡¿"'\u00ab\u00bb\u201c\u201d\u2018\u2019:;,.]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
 // v0.13.2 — EL MAPA DE TÍTULOS. Hay series que las fuentes traen con el
 // nombre traducido y el buscador de AniList no las halla así (el log del
 // usuario las venía botando una y otra vez). Este mapa fija a mano las
@@ -943,7 +962,11 @@ const MAPA_TITULOS = {
   "mi camino simulado hacia la inmortalidad": { al: 204126, mal: 0 },
   "a lifelong yearning for you": { al: 0, mal: 192743 },
   "como convertirse en un empleado legendario": { al: 180580, mal: 170073 },
-  "taste folder zip": { al: 210119, mal: 0 }
+  "taste folder zip": { al: 210119, mal: 0 },
+  // v0.14.0 — la tercera tanda del log (ids verificados en vivo contra
+  // los enlaces oficiales de MangaDex): con los signos del título el
+  // puente la botaba; con el mapa resuelve a la primera.
+  "watashi no koto suki janakatta no ka yo": { al: 200432, mal: 191089 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1072,8 +1095,22 @@ async function idsMangaDex(titulo) {
     if (cache.fallo && Date.now() - cache.fallo < 6 * 3600000) return null;
   }
   try {
-    const j = await fetchJson("https://api.mangadex.org/manga?limit=5&title=" + encodeURIComponent(t)
-      + "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic");
+    // v0.14.0 — dos pasadas: tal cual, y sin los signos que MangaDex no
+    // traga en su búsqueda («!?», «¡¿»…). Con los signos, series que
+    // EXISTEN quedaban sin hallazgo (verificado en vivo).
+    let j = null;
+    try {
+      j = await fetchJson("https://api.mangadex.org/manga?limit=5&title=" + encodeURIComponent(t)
+        + "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic");
+    } catch (e1) { /* la primera pasada no halló: seguirá la segunda */ }
+    const tSin = tituloSinSignos(t);
+    if ((!j || !(j.data || []).length) && tSin && tSin !== t) {
+      try {
+        j = await fetchJson("https://api.mangadex.org/manga?limit=5&title=" + encodeURIComponent(tSin)
+          + "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic");
+        kino.log("manga: puente MangaDex, segunda pasada sin los signos");
+      } catch (e2) { /* sin hallazgo en ninguna de las dos */ }
+    }
     const datos = (j && j.data) || [];
     const q = normTitulo(t);
     if (!q) return null;
@@ -1474,7 +1511,6 @@ export async function track(event) {
     kino.log("track entregado:", event.type);
     return resultado;
   } catch (e) {
-                                        
     // Errores con código (kino.error o kino.fetch) pasan tal cual.
     // Cualquier otra falla inesperada se reporta con su motivo.
     if (e && typeof e.code === "string") throw e;
@@ -1488,7 +1524,7 @@ export async function track(event) {
 // ---------- validar antes de guardar (apiVersion 6) ----------
 // ---------- whoami (v0.13.0) ----------
 
-// La puertita discreta: dice QUÉN tiene sesión aquí (sin red). Solo lee
+// La puertita discreta: dice quién tiene sesión aquí (sin red). Solo lee
 // los nombres de usuario públicos que ya están guardados en el almacén
 // tras iniciar sesión o validar la conexión; nunca manda tokens ni nada
 // privado. MangaTrack la llama al configurar «Mi AniList» para no pedir
@@ -1543,7 +1579,6 @@ export async function validateSettings(values) {
       kino.log("validación: token de AniList correcto, usuario", nombre);
       return null;
     } catch (e) {
-                                        
       const porque = String(e.status || e.message || "sin detalle");
       kino.log("validación: AniList rechazó el token:", porque.slice(0, 120));
       if (tokenDeUrl) {
@@ -1599,7 +1634,6 @@ async function probarConexiones() {
   const token = tokenAniList();
   if (token) {
     try {
-                                                      
       const nombre = await probarTokenAniList(token);
       try { kino.storage.set("anilistNombre", nombre, 2500000000); } catch (e2) { /* cache */ }
       kino.log("anilist: prueba OK, usuario:", nombre);
@@ -1904,9 +1938,3 @@ export async function screenEvent(ev) {
 
   return null;
 }
-
-
-
-
-
-
