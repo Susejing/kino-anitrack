@@ -14,6 +14,20 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.14.1 — LOS OTROS NOMBRES. Las fuentes en español bautizan
+// cada serie a su manera («Dolor De Corazon», «¡Por favor, no mueras!») y
+// ese nombre NO existe en AniList, que la guarda como «Heart Aching» /
+// «Please Don't Die!» / 죽지 말아 줘! — ni AniList, ni MAL, ni el propio
+// MangaDex la hallan así (verificado en vivo: 0 resultados). Tres ayudas
+// nuevas, sin renunciar a la vara estricta de siempre: (1) AniTrack acepta
+// ahora una lista de títulos alternativos (`alts`) en la puerta manga y
+// los prueba en AniList cuando el título principal no dio; (2) el puente
+// de MangaDex, cuando halla la serie pero SIN enlaces, ya no se rinde:
+// devuelve los OTROS nombres de la ficha (inglés, original, romaji) y se
+// buscan en AniList; (3) el título sin signos («¡…!») también se prueba
+// en AniList, no solo en MangaDex. Lo que ninguna base conozca (la
+// traducción española de un grupo) sigue necesitando el vínculo a mano,
+// que el mapa aprendido recuerda para siempre.
 // AniTrack v0.14.0 — EL CALCE QUE NO SE RINDE. El log del teléfono
 // reveló dos trampas del resolutor de manga: (1) cuando la fuente trae
 // ids (o el mapa los da) pero AniList responde 404 con esos ids — ids
@@ -161,7 +175,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.14.0";
+const VERSION = "0.14.1";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -821,10 +835,10 @@ async function enMAL(malId, { progress, status }) {
 // si no por título. Trae también el progreso actual en AniList
 // (mediaListEntry, solo con token) para no rebajar la lista al releer
 // un capítulo viejo.
-async function resolverManga(anilistId, malId, title, token) {
+async function resolverManga(anilistId, malId, title, token, alts) {
   await null;
   const headers = token ? { Authorization: "Bearer " + token } : undefined;
-  const campos = "id idMal title { romaji english } synonyms mediaListEntry { progress }";
+  const campos = "id idMal title { romaji english native } synonyms mediaListEntry { progress }";
   let media = null;
   if (anilistId || malId) {
     const porId = anilistId
@@ -866,6 +880,56 @@ async function resolverManga(anilistId, malId, title, token) {
           }
         } catch (e2) {
           kino.log("manga: pasada +18 falló:", String((e2 && e2.message) || e2).slice(0, 120));
+        }
+      }
+      // v0.14.1 — LOS OTROS NOMBRES: candidatos que MangaTrack manda en
+      // la puerta (inglés, original, romaji de la ficha de MangaDex) más
+      // el título sin signos. Solo buscan cuando el título principal no
+      // dio, y SOLO se acepta un hallazgo que calce de verdad con el
+      // candidato (la vara de elegirMedia sin su red de «el primero de
+      // la lista»: nada de marcar una serie parecida).
+      if (!media) {
+        const q0 = normTitulo(title);
+        const candis = [];
+        const empuja = (v) => {
+          const s = String(v || "").trim().slice(0, 120);
+          // v0.14.1 — el alfabeto original (coreano, japonés, chino…) no
+          // deja huella en normTitulo: se admite si trae al menos dos
+          // letras de cualquier escritura. El sin-signos se decide por
+          // comparación CRUDA (la norma ya quita los signos: compararlos
+          // normalizados lo borraba siempre).
+          if (!s || s.length < 2) return;
+          if (s === title) return;
+          const nq = normTitulo(s);
+          if (nq && nq === q0) return;
+          for (let c = 0; c < candis.length; c++) {
+            if (candis[c] === s) return;
+            const nc = normTitulo(candis[c]);
+            if (nq && nc && nq === nc) return;
+          }
+          candis.push(s);
+        };
+        const sSin = tituloSinSignos(title);
+        // El sin-signos va DIRECTO (comparación cruda): es norma-igual al
+        // título por definición, y su valor es probar la búsqueda sin
+        // «¡!?» aunque la norma diga que es lo mismo.
+        if (sSin && sSin !== title) candis.push(sSin);
+        (Array.isArray(alts) ? alts : []).forEach(empuja);
+        for (let c = 0; c < candis.length && c < 3 && !media; c++) {
+          try {
+            const r3 = await fetchJson("https://graphql.anilist.co", {
+              method: "POST", headers: headers,
+              body: { json: { query: "query ($s: String) { Page(perPage: 10) { media(search: $s, type: MANGA, isAdult: false) { " + campos + " } } }", variables: { s: candis[c] } } }
+            });
+            const m3 = elegirMedia(r3 && r3.data && r3.data.Page && r3.data.Page.media, candis[c]);
+            const nativo = m3 && m3.title && m3.title.native && String(m3.title.native).trim() === candis[c];
+            if (m3 && (calzaMedia(m3, candis[c]) || nativo)) {
+              media = m3;
+              kino.log("manga: hallada por su otro nombre («" + candis[c].slice(0, 40) + "»)");
+            }
+          } catch (e3) {
+            kino.log("manga: pasada de otro nombre falló:", String((e3 && e3.message) || e3).slice(0, 120));
+          }
         }
       }
     } catch (e) {
@@ -996,7 +1060,8 @@ function calzaMedia(m, title) {
   if (!m) return false;
   const q = normTitulo(title);
   if (!q) return true;   // sin título no hay con qué comparar: pasa
-  const nombres = [m && m.title && m.title.romaji, m && m.title && m.title.english]
+  const nombres = [m && m.title && m.title.romaji, m && m.title && m.title.english,
+    m && m.title && m.title.native]
     .concat((m && m.synonyms) || []);
   for (let t = 0; t < nombres.length; t++) {
     const nt = normTitulo(nombres[t]);
@@ -1016,7 +1081,8 @@ function elegirMedia(lista, title) {
   if (!q) return lista[0];
   for (let i = 0; i < lista.length; i++) {
     const m = lista[i];
-    const nombres = [m && m.title && m.title.romaji, m && m.title && m.title.english]
+    const nombres = [m && m.title && m.title.romaji, m && m.title && m.title.english,
+      m && m.title && m.title.native]
       .concat((m && m.synonyms) || []);
     for (let t = 0; t < nombres.length; t++) {
       const nt = normTitulo(nombres[t]);
@@ -1139,6 +1205,30 @@ async function idsMangaDex(titulo) {
         kino.log("manga: puente MangaDex ✓ «" + t.slice(0, 40) + "»: al " + ids.al + ", mal " + ids.mal);
         return ids;
       }
+      // v0.14.1 — hallazgo SIN enlaces: la serie sí está en MangaDex
+      // (calzó por nombre) pero su ficha no trae al/mal. Sus OTROS
+      // nombres (inglés, original, romaji) viajan para que AniList los
+      // pruebe — el título en español que llegó ya demostró no hallar.
+      // Sin ids no hay nada que cachear: la siguiente llamada repetirá
+      // la búsqueda (solo pasa en caminos de fracaso).
+      const aM = mejor.attributes || {};
+      const q2 = normTitulo(t);
+      const nombres = [];
+      const empuja = (v) => {
+        const s = String(v || "").trim().slice(0, 120);
+        if (!s || s.length < 2 || s === t) return;
+        const nq = normTitulo(s);
+        if (nq && nq === q2) return;
+        for (let c = 0; c < nombres.length; c++) {
+          if (nombres[c] === s) return;
+          const nc = normTitulo(nombres[c]);
+          if (nq && nc && nq === nc) return;
+        }
+        nombres.push(s);
+      };
+      Object.keys(aM.title || {}).forEach((k) => empuja(aM.title[k]));
+      (aM.altTitles || []).forEach((o) => { if (o && Object.keys(o).length) empuja(o[Object.keys(o)[0]]); });
+      if (nombres.length) return { al: 0, mal: 0, nombres: nombres.slice(0, 4) };
     }
     guardarJson(clave, { fallo: Date.now() }, 21600000);
     kino.log("manga: puente MangaDex sin hallazgo claro para «" + t.slice(0, 40) + "»");
@@ -1174,6 +1264,12 @@ export async function proto_manga_markChapter(arg) {
   if (!title || !isFinite(num)) throw new Error("sin título o capítulo");
   const cap = Math.max(0, Math.floor(num));
   const limpio = tituloLimpio(title);
+  // v0.14.1 — los otros nombres que el lector manda (inglés, original,
+  // romaji): se limpian, se deduplican y viajan a resolverManga por si
+  // el título en español no da con nadie.
+  const alts = (Array.isArray(arg && arg.alts) ? arg.alts : [])
+    .map((s) => String(s || "").trim().slice(0, 120))
+    .filter((s, i, a) => s && a.indexOf(s) === i).slice(0, 3);
   // v0.13.2 — mapa de títulos: si quien llama no trae ids y el título
   // está en el mapa, se usan sus ids verificados y se ahorra una
   // búsqueda que ya sabemos que falla.
@@ -1196,12 +1292,12 @@ export async function proto_manga_markChapter(arg) {
   let manga = await resolverManga(
     Number((arg && arg.anilistId)) || 0,
     Number((arg && arg.malId)) || 0,
-    title, anilistToken);
+    title, anilistToken, alts);
   // v0.7.3 — adornos «(Sin Censura)»: los catálogos guardan la serie sin
   // ellos, así que el título limpio es otra oportunidad legítima (el
   // emparejamiento sigue exigente: nunca marca por parecido vago).
   if (!manga && limpio && limpio !== title) {
-    manga = await resolverManga(0, 0, limpio, anilistToken);
+    manga = await resolverManga(0, 0, limpio, anilistToken, alts);
     if (manga) kino.log("manga: encontrada sin el adorno del título («" + title.slice(0, 40) + "»)");
   }
   // v0.10.0 — el puente de MangaDex, en dos ayudas:
@@ -1224,6 +1320,13 @@ export async function proto_manga_markChapter(arg) {
     if (md) {
       let media3 = null;
       if (md.al) media3 = await resolverManga(md.al, 0, title, anilistToken);
+      // v0.14.1 — el puente halló la serie en MangaDex pero SIN
+      // enlaces: sus otros nombres (inglés, original) son la
+      // oportunidad de AniList que el título en español no dio.
+      for (let n = 0; !media3 && Array.isArray(md.nombres) && n < md.nombres.length; n++) {
+        media3 = await resolverManga(0, 0, md.nombres[n], anilistToken);
+        if (media3) kino.log("manga: el puente la halló por su otro nombre («" + md.nombres[n].slice(0, 40) + "»)");
+      }
       if (media3) {
         manga = media3;
         if (!manga.mal && md.mal) manga.mal = md.mal;
@@ -1383,6 +1486,10 @@ export async function proto_manga_progress(arg) {
   const title = String((arg && arg.title) || "").trim().slice(0, 200);
   let anilistId = Number(arg && arg.anilistId) || 0;
   let malId = Number(arg && arg.malId) || 0;
+  // v0.14.1 — los otros nombres que el lector manda, la misma vara.
+  const alts = (Array.isArray(arg && arg.alts) ? arg.alts : [])
+    .map((s) => String(s || "").trim().slice(0, 120))
+    .filter((s, i, a) => s && a.indexOf(s) === i).slice(0, 3);
   // v0.13.2 — mapa de títulos, la misma vara de markChapter.
   if (!anilistId && !malId) {
     const mp = idsDelMapa(title);
@@ -1402,10 +1509,10 @@ export async function proto_manga_progress(arg) {
   }
   // Identificación: la misma vara de markChapter — ids exactos primero,
   // título después (con su segunda pasada +18 si hace falta).
-  let manga = await resolverManga(anilistId, malId, title, anilistToken);
+  let manga = await resolverManga(anilistId, malId, title, anilistToken, alts);
   const limpio = tituloLimpio(title);
   if (!manga && limpio && limpio !== title) {
-    manga = await resolverManga(0, 0, limpio, anilistToken);
+    manga = await resolverManga(0, 0, limpio, anilistToken, alts);
   }
   if (!manga || (!manga.anilist && !manga.mal)) {
     kino.log("progress: no encontrada («" + title.slice(0, 60) + "»)");
