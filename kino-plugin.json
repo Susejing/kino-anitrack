@@ -2,7 +2,7 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "apiVersion": 14,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -42,7 +42,8 @@
                 "chapter": "number",
                 "source": "string?",
                 "anilistId": "number?",
-                "malId": "number?"
+                "malId": "number?",
+                "alts": "string[]?"
               },
               "out": "MangaMark"
             },
