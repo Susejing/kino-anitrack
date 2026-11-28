@@ -14,6 +14,18 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.14.2 — LA CUARTA TANDA DEL MAPA. Tres series del log del
+// usuario con título en español que AniList guarda bajo su nombre en
+// inglés, verificadas en vivo contra las fichas oficiales: «Soy
+// invencible cuando estoy con mi diosa» = «I Become Invincible after
+// She Saves Me» (AniList 189221), «El asesino que reencarnó como un
+// genio espadachín» = «The Reincarnated Assassin Is a Genius Swordsman»
+// (AniList 168823, MAL 162380) y «Regresión Absoluta» = «Absolute
+// Regression» (AniList 180891, MAL 172750). Solo datos: sin tocar una
+// línea de lógica, el mapa del código resuelve estas a la primera, sin
+// vínculo a mano y para todos los aparatos. Las que NO existen en
+// ninguna base (monarca de los muertos, madre e hija, la del kotatsu…)
+// siguen fuera: no hay nada que marcar.
 // AniTrack v0.14.1 — LOS OTROS NOMBRES. Las fuentes en español bautizan
 // cada serie a su manera («Dolor De Corazon», «¡Por favor, no mueras!») y
 // ese nombre NO existe en AniList, que la guarda como «Heart Aching» /
@@ -175,7 +187,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.14.1";
+const VERSION = "0.14.2";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1030,7 +1042,14 @@ const MAPA_TITULOS = {
   // v0.14.0 — la tercera tanda del log (ids verificados en vivo contra
   // los enlaces oficiales de MangaDex): con los signos del título el
   // puente la botaba; con el mapa resuelve a la primera.
-  "watashi no koto suki janakatta no ka yo": { al: 200432, mal: 191089 }
+  "watashi no koto suki janakatta no ka yo": { al: 200432, mal: 191089 },
+  // v0.14.2 — la cuarta tanda del log (ids verificados en vivo contra las
+  // fichas oficiales de AniList y MAL): tres series con título español
+  // que AniList guarda por su nombre en inglés; el mapa del código las
+  // resuelve a la primera, sin vínculo a mano.
+  "soy invencible cuando estoy con mi diosa": { al: 189221, mal: 0 },
+  "el asesino que reencarno como un genio espadachin": { al: 168823, mal: 162380 },
+  "regresion absoluta": { al: 180891, mal: 172750 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
