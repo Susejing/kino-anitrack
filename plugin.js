@@ -14,6 +14,16 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.14.4 — LA QUINTA TANDA Y EL PUENTE TESONERO. Del log
+// fresco del teléfono: once series nuevas al mapa del código, con ids
+// verificados uno a uno contra las fichas oficiales de AniList/MAL y
+// los enlaces oficiales de MangaDex. Y el puente de MangaDex ya no se
+// rinde a la primera: si la búsqueda con el título trae resultados que
+// no calzan, sigue con el título sin signos y con los OTROS NOMBRES que
+// manda el lector (MangaTrack 0.4.104 ya los envía de verdad), acepta
+// hasta 8 candidatas por término y, en un empate entre calces, prefiere
+// a la que trae enlaces oficiales al/mal. La vara de calce sigue
+// estricta: sin parecido vago, sin marcar series parecidas.
 // AniTrack v0.14.2 — LA CUARTA TANDA DEL MAPA. Tres series del log del
 // usuario con título en español que AniList guarda bajo su nombre en
 // inglés, verificadas en vivo contra las fichas oficiales: «Soy
@@ -187,7 +197,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.14.2";
+const VERSION = "0.14.4";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1049,7 +1059,24 @@ const MAPA_TITULOS = {
   // resuelve a la primera, sin vínculo a mano.
   "soy invencible cuando estoy con mi diosa": { al: 189221, mal: 0 },
   "el asesino que reencarno como un genio espadachin": { al: 168823, mal: 162380 },
-  "regresion absoluta": { al: 180891, mal: 172750 }
+  "regresion absoluta": { al: 180891, mal: 172750 },
+  // v0.14.4 — la quinta tanda del log (28-29 nov): títulos en español (o
+  // recortados por la fuente) que ni AniList, ni MAL, ni el puente de
+  // MangaDex hallan por ese nombre. Ids verificados contra las páginas
+  // oficiales (anilist.co/manga/<id>, myanimelist.net/manga/<id>) y los
+  // enlaces oficiales de MangaDex. al: 0 = la serie NO está en AniList o
+  // aún no la verificamos ahí: se marca solo en MAL, como siempre.
+  "reencarnacion del emperador inmortal": { al: 116365, mal: 0 },
+  "el regreso del emperador inmortal": { al: 116365, mal: 0 },
+  "how a demon hunter survives": { al: 208364, mal: 0 },
+  "los breakers": { al: 197888, mal: 187256 },
+  "quiero sellar el cielo": { al: 105953, mal: 0 },
+  "recogi a una autoproclamada demonio celestial": { al: 162391, mal: 0 },
+  "el apostol rebelde de la diosa de la abundancia": { al: 198410, mal: 191450 },
+  "como criar villanos correctamente": { al: 201009, mal: 188109 },
+  "mitsuha ahorrando 80 000 monedas de oro en otro mundo para morir": { al: 101715, mal: 111466 },
+  "tensei goblin da kedo shitsumon aru": { al: 120236, mal: 126524 },
+  "el joven doctor milagroso y demoniaco del murim": { al: 0, mal: 180339 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1168,7 +1195,7 @@ async function buscarMangaMAL(titulo) {
 // siempre: exacto tras normalizar o contención de 10 o más, solo si
 // calza de verdad y SIN empate (nada de marcar una serie parecida).
 // Caché de éxitos (7 días) y de fallos (6 h) en el almacén local.
-async function idsMangaDex(titulo) {
+async function idsMangaDex(titulo, alts) {
   await null;
   const t = String(titulo || "").trim();
   if (!t) return null;
@@ -1180,43 +1207,59 @@ async function idsMangaDex(titulo) {
     if (cache.fallo && Date.now() - cache.fallo < 6 * 3600000) return null;
   }
   try {
-    // v0.14.0 — dos pasadas: tal cual, y sin los signos que MangaDex no
-    // traga en su búsqueda («!?», «¡¿»…). Con los signos, series que
-    // EXISTEN quedaban sin hallazgo (verificado en vivo).
-    let j = null;
-    try {
-      j = await fetchJson("https://api.mangadex.org/manga?limit=5&title=" + encodeURIComponent(t)
-        + "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic");
-    } catch (e1) { /* la primera pasada no halló: seguirá la segunda */ }
+    // v0.14.4 — CADENA DE TÉRMINOS, no dos pasadas a ciegas: el título tal
+    // cual, el sin signos, y los OTROS NOMBRES que manda el lector
+    // (inglés, original, romaji: MangaDex los traga mucho mejor que una
+    // oración en español, verificado en vivo). La v0.14.0 solo probaba el
+    // sin signos si la primera búsqueda venía VACÍA: con resultados que
+    // no calzaban se rendía igual. Ahora la cadena sigue mientras NADIE
+    // calce de verdad, y sube a 8 las candidatas por término.
+    const terminos = [t];
     const tSin = tituloSinSignos(t);
-    if ((!j || !(j.data || []).length) && tSin && tSin !== t) {
+    if (tSin && tSin !== t) terminos.push(tSin);
+    (Array.isArray(alts) ? alts : []).forEach((a) => {
+      const s = String(a || "").trim().slice(0, 120);
+      if (s && s.length >= 2 && terminos.indexOf(s) < 0 && terminos.length < 6) terminos.push(s);
+    });
+    let hallado = null;
+    for (let ti = 0; ti < terminos.length && !hallado; ti++) {
+      let j = null;
       try {
-        j = await fetchJson("https://api.mangadex.org/manga?limit=5&title=" + encodeURIComponent(tSin)
+        j = await fetchJson("https://api.mangadex.org/manga?limit=8&title=" + encodeURIComponent(terminos[ti])
           + "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic");
-        kino.log("manga: puente MangaDex, segunda pasada sin los signos");
-      } catch (e2) { /* sin hallazgo en ninguna de las dos */ }
-    }
-    const datos = (j && j.data) || [];
-    const q = normTitulo(t);
-    if (!q) return null;
-    let mejor = null, mejorP = 0, empate = false;
-    for (let i = 0; i < datos.length; i++) {
-      const a = datos[i] && datos[i].attributes;
-      if (!a) continue;
-      const nombres = Object.keys(a.title || {}).map((k) => a.title[k])
-        .concat((a.altTitles || []).map((o) => o && Object.keys(o).length ? o[Object.keys(o)[0]] : ""));
-      let p = 0;
-      for (let n = 0; n < nombres.length; n++) {
-        const nt = normTitulo(nombres[n]);
-        if (!nt) continue;
-        if (nt === q) { p = 3; break; }
-        if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) p = Math.max(p, 2);
+      } catch (e1) { continue; }
+      const datos = (j && j.data) || [];
+      if (!datos.length) continue;
+      const q = normTitulo(terminos[ti]);
+      if (!q) continue;
+      if (ti > 0) kino.log("manga: puente MangaDex, pasada " + (ti + 1) + " con otra variante del título");
+      const calzan = [];
+      for (let i = 0; i < datos.length; i++) {
+        const a = datos[i] && datos[i].attributes;
+        if (!a) continue;
+        const nombres = Object.keys(a.title || {}).map((k) => a.title[k])
+          .concat((a.altTitles || []).map((o) => o && Object.keys(o).length ? o[Object.keys(o)[0]] : ""));
+        let p = 0;
+        for (let n = 0; n < nombres.length; n++) {
+          const nt = normTitulo(nombres[n]);
+          if (!nt) continue;
+          if (nt === q) { p = 3; break; }
+          if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) p = Math.max(p, 2);
+        }
+        if (p >= 2) calzan.push({ dato: datos[i], p: p, conEnlaces: !!(a.links && (a.links.al || a.links.mal)) });
       }
-      if (p > mejorP) { mejorP = p; mejor = datos[i]; empate = false; }
-      else if (p > 0 && p === mejorP) empate = true;
+      if (!calzan.length) continue;
+      // v0.14.4 — el empate ya no es muerte automática: entre calces del
+      // mismo nivel gana la que traiga enlaces oficiales al/mal (metadato
+      // verificado). Solo el empate sin desempate posible se rechaza,
+      // como siempre: nada de marcar una serie parecida.
+      calzan.sort((x, y) => (y.p - x.p) || ((y.conEnlaces ? 1 : 0) - (x.conEnlaces ? 1 : 0)));
+      const tope = calzan[0];
+      const empate = calzan.some((c, i) => i > 0 && c.p === tope.p && c.conEnlaces === tope.conEnlaces);
+      if (!empate) hallado = tope.dato;
     }
-    if (mejor && mejorP >= 2 && !empate) {
-      const Lk = (mejor.attributes && mejor.attributes.links) || {};
+    if (hallado) {
+      const Lk = (hallado.attributes && hallado.attributes.links) || {};
       const idDe = (v) => { const mm = String(v || "").match(/(\d+)\D*$/); return mm ? parseInt(mm[1], 10) : 0; };
       const ids = { al: idDe(Lk.al), mal: idDe(Lk.mal) };
       if (ids.al || ids.mal) {
@@ -1230,7 +1273,7 @@ async function idsMangaDex(titulo) {
       // pruebe — el título en español que llegó ya demostró no hallar.
       // Sin ids no hay nada que cachear: la siguiente llamada repetirá
       // la búsqueda (solo pasa en caminos de fracaso).
-      const aM = mejor.attributes || {};
+      const aM = hallado.attributes || {};
       const q2 = normTitulo(t);
       const nombres = [];
       const empuja = (v) => {
@@ -1327,15 +1370,15 @@ export async function proto_manga_markChapter(arg) {
   // (español, inglés, original) y sus links resuelven la serie
   // entera — o al menos su id de MAL.
   if (manga && !manga.mal && malListo) {
-    const md = await idsMangaDex(manga.titulo || title);
+    const md = await idsMangaDex(manga.titulo || title, alts);
     if (md && md.mal) {
       manga.mal = md.mal;
       kino.log("manga: enlace de MAL por el puente de MangaDex (id " + md.mal + ")");
     }
   }
   if (!manga || (!manga.anilist && !manga.mal)) {
-    let md = await idsMangaDex(title);
-    if (!md && limpio && limpio !== title) md = await idsMangaDex(limpio);
+    let md = await idsMangaDex(title, alts);
+    if (!md && limpio && limpio !== title) md = await idsMangaDex(limpio, alts);
     if (md) {
       let media3 = null;
       if (md.al) media3 = await resolverManga(md.al, 0, title, anilistToken);
@@ -2064,3 +2107,4 @@ export async function screenEvent(ev) {
 
   return null;
 }
+
