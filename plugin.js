@@ -14,6 +14,33 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.14.5 — LA SEXTA TANDA Y EL PISO HONESTO. Del log fresco
+// del teléfono (12-13 dic): (1) CUATRO mangas con título en español que
+// AniList guarda bajo su nombre en inglés/coreano entran al mapa del
+// código con ids verificados en vivo contra WEBTOON, MangaDex, MAL y
+// anilist.co: «¡Copiando Habilidades con Afinidad!» = «Copying Skills
+// with Affinity!» (al 217660, mal 196874; el slug «hogamdoro-skill-
+// boksa» de su ficha de MangaDex ES el romaji de AniList), «Manual de
+// Reeducación de Damas Nobles» = «Noble Lady Reformation Guide» (al
+// 206766, mal 190681), «Descubrí que era la hija de un actor top» =
+// «Daughter of a Superstar» (mal 190193) y «No soy una leyenda marcial»
+// = «Maybe Undefeatable» (mal 176975; la sinopsis de WEBTOON es
+// idéntica letra por letra a la de la fuente española). «Profesor En La
+// Nueva Ciudad XX» NO existe en AniList ni MAL (solo sitios 18+): no hay
+// nada que marcar. (2) FILTRO DE BASURA: el log mostró «watched» de
+// videos de 13-60 s (clips de redes reproducidos como película) que
+// llegaban hasta el resolutor y ensuciaban el registro: nada de anime
+// dura menos de 2 minutos, así que ya no se busca para nada eso. (3) EL
+// PISO DE COMPATIBILIDAD («el primero del ranking de AniList») ahora
+// pide vara suave (calzaSuave: todas las palabras de 3+ letras del
+// título en algún nombre del candidato, o contención larga de 10+):
+// doramas como «Doctor Crush» o «Unforgettable Love» que AniList no
+// conoce ya NO marcan una serie equivocada por descarte ciego. (4) Los
+// adornos «… S2» y «… · Ep. N» se quitan del título del anime y el «S2»
+// cuenta como temporada (temporadaEnTitulo) para caminar la cadena de
+// secuelas. Los episodios del log que llegaron con ids:{} y se
+// detuvieron al 5-15% NO fallaron: nunca llegaron a «watched» (90%+
+// visto), que es el único evento que marca — diseño de Kino, no descuido.
 // AniTrack v0.14.4 — LA QUINTA TANDA Y EL PUENTE TESONERO. Del log
 // fresco del teléfono: once series nuevas al mapa del código, con ids
 // verificados uno a uno contra las fichas oficiales de AniList/MAL y
@@ -197,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.14.4";
+const VERSION = "0.14.5";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -390,6 +417,11 @@ function tituloAnime(t) {
     antes = s;
     s = s.replace(/\s*[-\u2013\u2014:|]?\s*(sub\s*espa[\u00f1n]ol|subtitulado(?:\s*(?:al\s*)?espa[\u00f1n]ol)?|espa[\u00f1n]ol\s*latino|audio\s*latino|audio\s*castellano|en\s*espa[\u00f1n]ol|castellano|latino|online)\s*$/i, "").trim();
     s = s.replace(/\s*[-\u2013\u2014:|]?\s*(temporada|temp|season)\s*(\d+)\s*$/i, "").trim();
+    // v0.14.5 — los adornos cortos del log: «… S2» (Kikansha no Mahou…)
+    // y «… · Ep. 1» (Películas de la fuente). El S2 queda anotado por
+    // temporadaEnTitulo ANTES de llegar aquí (mismo orden de siempre).
+    s = s.replace(/\s*[-\u2013\u2014:|·]?\s*s\d{1,2}\s*$/i, "").trim();
+    s = s.replace(/\s*[-\u2013\u2014:|·]?\s*(?:ep|episodio)\.?\s*\d+\s*$/i, "").trim();
   }
   return s;
 }
@@ -397,7 +429,8 @@ function tituloAnime(t) {
 // El número de temporada que el propio título nombra ("… Temporada 2",
 // "… Season 2"), o 0 si no lo dice.
 function temporadaEnTitulo(t) {
-  const mm = String(t || "").match(/\b(?:temporada|temp|season)\s*(\d+)\b/i);
+  const mm = String(t || "").match(/\b(?:temporada|temp|season)\s*(\d+)\b/i)
+    || String(t || "").match(/\bs(\d{1,2})\b/i); // v0.14.5: «… S2 Latino»
   return mm ? parseInt(mm[1], 10) : 0;
 }
 
@@ -674,9 +707,16 @@ async function resolverAnime(ids, title, temporada) {
       }
       // 5. Piso de compatibilidad: el primero del ranking de AniList, que
       //    era el único camino antes de la 0.12.0. Solo si nada verificó.
-      if (!resuelto && lista && lista.length) {
+      //    v0.14.5 — con vara SUAVE: el log mostraba doramas («Doctor
+      //    Crush», «Doctores», «Unforgettable Love») que AniList no
+      //    conoce y a los que el piso les pegaba el primer resultado del
+      //    ranking, sea o no la misma serie. Ahora el candidato pasa solo
+      //    si se PARECE al título (calzaSuave); si no, no se marca.
+      if (!resuelto && lista && lista.length && calzaSuave(lista[0], title)) {
         resuelto = { anilist: lista[0].id, mal: lista[0].idMal || null };
         kino.log("resolver: sin calce claro; por descarte, el primero del ranking");
+      } else if (!resuelto && lista && lista.length) {
+        kino.log("resolver: el primero del ranking no se parece al título; no se marca a ciegas");
       }
       if (resuelto) andarTemporada = true;
     }
@@ -1076,7 +1116,18 @@ const MAPA_TITULOS = {
   "como criar villanos correctamente": { al: 201009, mal: 188109 },
   "mitsuha ahorrando 80 000 monedas de oro en otro mundo para morir": { al: 101715, mal: 111466 },
   "tensei goblin da kedo shitsumon aru": { al: 120236, mal: 126524 },
-  "el joven doctor milagroso y demoniaco del murim": { al: 0, mal: 180339 }
+  "el joven doctor milagroso y demoniaco del murim": { al: 0, mal: 180339 },
+  // v0.14.5 — la sexta tanda del log (12-13 dic): los 4 mangas con título
+  // en español que el log reportó como «sin hallazgo claro». Ids
+  // verificados en vivo contra WEBTOON/MangaDex/MAL/anilist.co: el slug
+  // «hogamdoro-skill-boksa» de MangaDex ES el romaji de AniList 217660,
+  // y la sinopsis de WEBTOON de Maybe Undefeatable (MAL 176975) es
+  // idéntica letra por letra a la de la fuente española. al: 0 = la serie
+  // aún no se verificó en AniList: se marca solo en MAL.
+  "copiando habilidades con afinidad": { al: 217660, mal: 196874 },
+  "manual de reeducacion de damas nobles": { al: 206766, mal: 190681 },
+  "descubri que era la hija de un actor top": { al: 0, mal: 190193 },
+  "no soy una leyenda marcial": { al: 0, mal: 176975 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1102,6 +1153,37 @@ function idsDelMapa(t) {
 // o uno contiene al otro con 10 letras o más). Es la misma vara de
 // elegirMedia, sin su red de "el primero de la lista": para las series
 // +18 nada de aceptar por parecido vago — si no calza, no se marca.
+// v0.14.5 — vara suave para el piso de compatibilidad del resolutor de
+// anime: el candidato pasa solo si se PARECE al título. La regla: todas
+// las palabras de 3+ letras del título buscado deben aparecer en ALGÚN
+// nombre del candidato (romaji, inglés, nativo o sinónimo). Con un título
+// real («Hyouka», «Kikansha no Mahou…») pasa sin apretar; con un dorama
+// o un video cualquiera que AniList no conoce («Doctor Crush»), el primer
+// resultado del ranking ya no se marca por descarte ciego.
+function calzaSuave(m, title) {
+  if (!m) return false;
+  const q = normTitulo(title);
+  if (!q) return false;
+  const tokens = q.split(" ").filter(function (t) { return t.length >= 3; });
+  if (!tokens.length) return false;
+  const nombres = [m && m.title && m.title.romaji, m && m.title && m.title.english,
+    m && m.title && m.title.native].concat((m && m.synonyms) || []);
+  for (let i = 0; i < nombres.length; i++) {
+    const nt = normTitulo(nombres[i]);
+    if (!nt) continue;
+    let todas = true;
+    for (let t = 0; t < tokens.length; t++) {
+      if (nt.indexOf(tokens[t]) < 0) { todas = false; break; }
+    }
+    if (todas) return true;
+    // Segunda vía: contención larga (la misma vara de calzaMedia), para
+    // cuando el título trae adornos que el candidato no tiene («… S2
+    // Latino» vs «Kikansha no Mahou wa Tokubetsu desu»).
+    if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) return true;
+  }
+  return false;
+}
+
 function calzaMedia(m, title) {
   if (!m) return false;
   const q = normTitulo(title);
@@ -1632,6 +1714,17 @@ export async function track(event) {
   // para que las series por temporadas marquen su entrada correcta.
   const temporada = event.kind === "episode"
     ? Math.max(event.season || 1, temporadaEnTitulo(titulo) || 1) : 1;
+
+  // v0.14.5 — FILTRO DE BASURA: el log del teléfono mostraba «watched» de
+  // videos de 13-60 s (clips de redes que Kino reproduce como película)
+  // que llegaban hasta el resolutor y ensuciaban el registro con «no se
+  // pudo identificar». Nada de anime dura menos de 2 minutos: si la
+  // duración viaja y es menor, ni se busca.
+  const duracion = typeof event.durationMs === "number" ? event.durationMs : 0;
+  if (duracion && duracion < 120000) {
+    kino.log("track: video de " + Math.round(duracion / 1000) + " s; demasiado corto para ser anime, ignorado");
+    return { skipped: true };
+  }
 
   try {
     const anime = await resolverAnime(ids, titulo, temporada);
