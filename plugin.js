@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.0";
+const VERSION = "0.15.1";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -2009,43 +2009,56 @@ export async function job(ctx) {
   if (!hayCatalogo()) { kino.log("sincatalogo: este Kino no trae catálogo"); return; }
   const t = tokenAniList();
   if (!t) { kino.log("sincatalogo: sin sesión de AniList, nada que llevar"); return; }
-  const cabesas = { method: "POST", headers: { "content-type": "application/json" } };
-  const v = await fetchJson("https://graphql.anilist.co", {
-    ...cabesas, body: JSON.stringify({ query: "query { Viewer { id } }" })
-  });
-  const userId = v && v.data && v.data.Viewer && v.data.Viewer.id;
-  if (!userId) { kino.log("sincatalogo: AniList no dio el usuario"); return; }
-  const consulta = "query ($u: Int) { MediaListCollection(userId: $u, type: ANIME) { lists { status entries { status progress updatedAt media { id title { userPreferred } coverImage { medium } } } } } }";
-  const r = await fetchJson("https://graphql.anilist.co", {
-    ...cabesas, body: JSON.stringify({ query: consulta, variables: { u: userId } })
-  });
-  const listas = (r && r.data && r.data.MediaListCollection && r.data.MediaListCollection.lists) || [];
-  const porId = new Map();
-  for (const lista of listas) {
-    for (const entrada of ((lista && lista.entries) || [])) {
-      const medio = entrada && entrada.media;
-      if (!medio || !medio.id) continue;
-      const titulo = clipTxt((medio.title && (medio.title.userPreferred || medio.title.romaji)) || "", 300) || ("Anime " + medio.id);
-      const previo = porId.get(String(medio.id));
-      const actualizado = Number.isSafeInteger(entrada.updatedAt) ? entrada.updatedAt : 0;
-      if (!previo || actualizado > previo.sort) {
-        porId.set(String(medio.id), {
-          id: "al" + String(medio.id),
-          title: titulo,
-          sort: actualizado,
-          data: { al: Number(medio.id), cover: clipTxt((medio.coverImage && medio.coverImage.medium) || "", 300), estado: clipTxt(entrada.status || "", 20), prog: Number(entrada.progress) || 0 }
-        });
+  try {
+    // Las dos consultas llevan sesión: sin el Bearer, AniList responde 401.
+    const cabesas = { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer " + t } };
+    const v = await fetchJson("https://graphql.anilist.co", {
+      ...cabesas, body: JSON.stringify({ query: "query { Viewer { id } }" })
+    });
+    const userId = v && v.data && v.data.Viewer && v.data.Viewer.id;
+    if (!userId) { kino.log("sincatalogo: AniList no dio el usuario"); return; }
+    const consulta = "query ($u: Int) { MediaListCollection(userId: $u, type: ANIME) { lists { status entries { status progress updatedAt media { id title { userPreferred } coverImage { medium } } } } } }";
+    const r = await fetchJson("https://graphql.anilist.co", {
+      ...cabesas, body: JSON.stringify({ query: consulta, variables: { u: userId } })
+    });
+    const listas = (r && r.data && r.data.MediaListCollection && r.data.MediaListCollection.lists) || [];
+    const porId = new Map();
+    for (const lista of listas) {
+      for (const entrada of ((lista && lista.entries) || [])) {
+        const medio = entrada && entrada.media;
+        if (!medio || !medio.id) continue;
+        const titulo = clipTxt((medio.title && (medio.title.userPreferred || medio.title.romaji)) || "", 300) || ("Anime " + medio.id);
+        const previo = porId.get(String(medio.id));
+        const actualizado = Number.isSafeInteger(entrada.updatedAt) ? entrada.updatedAt : 0;
+        if (!previo || actualizado > previo.sort) {
+          porId.set(String(medio.id), {
+            id: "al" + String(medio.id),
+            title: titulo,
+            sort: actualizado,
+            data: { al: Number(medio.id), cover: clipTxt((medio.coverImage && medio.coverImage.medium) || "", 300), estado: clipTxt(entrada.status || "", 20), prog: Number(entrada.progress) || 0 }
+          });
+        }
+        if (porId.size >= 3000) break;
       }
       if (porId.size >= 3000) break;
     }
-    if (porId.size >= 3000) break;
+    const items = [...porId.values()];
+    try { await kino.catalog.clear(); } catch (e) { /* catálogo nuevo: nada que limpiar */ }
+    for (let i = 0; i < items.length; i += 500) {
+      await kino.catalog.upsert(items.slice(i, i + 500));
+    }
+    kino.log("sincatalogo: " + items.length + " títulos de AniList en la búsqueda de Kino");
+  } catch (e) {
+    // Un fallo del trabajo no debe asustar con el aviso rojo de Kino: queda
+    // en el Registro y el trabajo reintenta en su próxima corrida.
+    const status = e && e.status;
+    const porque = String((e && e.message) || e).slice(0, 200);
+    if (status === 401 || status === 403) {
+      kino.log("sincatalogo: AniList rechazó la sesión (http " + status + "); vuelve a iniciar sesión en AniTrack");
+    } else {
+      kino.log("sincatalogo falló: " + porque);
+    }
   }
-  const items = [...porId.values()];
-  try { await kino.catalog.clear(); } catch (e) { /* catálogo nuevo: nada que limpiar */ }
-  for (let i = 0; i < items.length; i += 500) {
-    await kino.catalog.upsert(items.slice(i, i + 500));
-  }
-  kino.log("sincatalogo: " + items.length + " títulos de AniList en la búsqueda de Kino");
 }
 
 // Las herramientas del asistente: el modelo las pide, AniTrack las ejecuta.
@@ -2100,8 +2113,12 @@ async function asistenteResponder(msjs) {
     return "La IA no respondió (" + String((e && (e.code || e.message)) || e).slice(0, 80) + ").";
   }
   if (!a || !a.ok) {
+    const codigo = (a && a.error) || "refused";
     const extra = (a && a.retryAfterMs) ? (" Reintenta en " + Math.ceil(a.retryAfterMs / 1000) + " s.") : "";
-    return "La IA no está disponible ahora (" + ((a && a.error) || "refused") + ")." + extra;
+    if (codigo === "refused" && !(a && a.retryAfterMs)) {
+      return "La IA no está disponible (refused): probablemente falta aprobar el interruptor de IA de AniTrack en Ajustes ▸ AniTrack.";
+    }
+    return "La IA no está disponible ahora (" + codigo + ")." + extra;
   }
   if (a.toolCalls && a.toolCalls.length) {
     mensajes.push({ role: "assistant", content: a.text || "", toolCalls: a.toolCalls });
@@ -2454,6 +2471,11 @@ export async function screenEvent(ev) {
         ((p && p.update) ? ("actualización disponible " + String((p.update && (p.update.version || p.update)) || "")) : "al día"));
       return { state: { gest: { resumen: lineas.length ? lineas.join("\n").slice(0, 500) : "No hay otros plugins de Susejing instalados." } } };
     } catch (e) {
+      const code = String((e && e.code) || "");
+      if (code === "permission_denied") {
+        return { toast: "Kino pide que tus plugins estén firmados con tu llave de autor para Gestionar; por ahora solo revisa actualizaciones a mano",
+          toastEn: "Kino requires your plugins to be signed with your author key for Manage; for now check updates manually" };
+      }
       return { toast: "No se pudo revisar (" + String((e && (e.code || e.message)) || e).slice(0, 60) + ")",
         toastEn: "Could not check (" + String((e && (e.code || e.message)) || e).slice(0, 60) + ")" };
     }
@@ -2472,6 +2494,7 @@ export async function screenEvent(ev) {
     } catch (e) {
       const code = String((e && e.code) || "");
       if (code === "auto_update_off") return { toast: "Las actualizaciones automáticas están apagadas en Ajustes", toastEn: "Automatic updates are off in Settings" };
+      if (code === "permission_denied") return { toast: "Gestionar necesita plugins firmados con la llave de autor de Susejing; aún no lo están, así que actualiza a mano por ahora", toastEn: "Manage requires Susejing plugins signed with the author key; they are not yet, so update manually for now" };
       return { toast: "No se pudo iniciar (" + (code || String(e).slice(0, 60)) + ")",
         toastEn: "Could not start (" + (code || String(e).slice(0, 60)) + ")" };
     }
