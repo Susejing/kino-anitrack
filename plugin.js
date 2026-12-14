@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.1";
+const VERSION = "0.15.2";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -2250,7 +2250,7 @@ export async function screen(arg) {
         { type: "TextButton", icon: "search", labelText: "Revisar actualizaciones", labelTextEn: "Check for updates",
           onPressed: "gestRevisar" },
         { type: "ElevatedButton", icon: "sync", fill: true,
-          labelText: "Actualizar todos los de Susejing", labelTextEn: "Update all Susejing plugins",
+          labelText: "Actualizar plugins de Susejing", labelTextEn: "Update Susejing plugins",
           onPressed: "gestActualizar" }
       ] : []),
       { type: "Text",
@@ -2502,4 +2502,3 @@ export async function screenEvent(ev) {
 
   return null;
 }
-
