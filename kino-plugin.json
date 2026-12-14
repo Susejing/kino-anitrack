@@ -2,8 +2,8 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.14.5",
-  "apiVersion": 14,
+  "version": "0.15.0",
+  "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
   "description": "Actualiza tu progreso de anime y manga en AniList y MyAnimeList cada vez que terminas un episodio, película o capítulo, venga de la fuente que venga en Kino. Iniciar sesión es tocar, autorizar y listo: la ventanita se cierra sola.",
@@ -18,7 +18,13 @@
   ],
   "capabilities": [
     "tracking",
-    "screen"
+    "screen",
+    "catalog",
+    "ai",
+    "schedule",
+    "search",
+    "resolve",
+    "manage"
   ],
   "screen": {
     "label": "AniTrack",
@@ -28,75 +34,6 @@
       "menu",
       "settings"
     ]
-  },
-  "enhancements": {
-    "20": {
-      "visualBrowser": true,
-      "provides": {
-        "manga": {
-          "summary": "Capítulos de manga leídos: se marcan en tus listas de AniList y MyAnimeList. «whoami» dice qué cuenta tiene sesión.",
-          "calls": {
-            "markChapter": {
-              "in": {
-                "title": "string",
-                "chapter": "number",
-                "source": "string?",
-                "anilistId": "number?",
-                "malId": "number?",
-                "alts": "string[]?"
-              },
-              "out": "MangaMark"
-            },
-            "progress": {
-              "in": {
-                "title": "string",
-                "anilistId": "number?",
-                "malId": "number?"
-              },
-              "out": "MangaProgress"
-            },
-            "whoami": {
-              "in": {},
-              "out": "MangaWho"
-            },
-            "aprender": {
-              "in": {
-                "title": "string",
-                "anilistId": "number?",
-                "malId": "number?"
-              },
-              "out": "MangaAprendido"
-            }
-          },
-          "types": {
-            "MangaMark": {
-              "marked": "boolean",
-              "title": "string?",
-              "where": "string?",
-              "dup": "boolean?",
-              "reason": "string?"
-            },
-            "MangaProgress": {
-              "found": "boolean",
-              "progress": "number?",
-              "where": "string?",
-              "title": "string?",
-              "reason": "string?"
-            },
-            "MangaWho": {
-              "found": "boolean",
-              "anilist": "string?",
-              "mal": "string?"
-            },
-            "MangaAprendido": {
-              "learned": "boolean",
-              "total": "number?",
-              "title": "string?"
-            }
-          }
-        }
-      }
-    }
   },
   "debug": true,
   "settings": [
@@ -207,6 +144,103 @@
       "key": "anilistToken3",
       "label": "Token de AniList (parte 3)",
       "type": "password"
+    },
+    {
+      "key": "catalogoOn",
+      "label": "Buscar mi lista desde Kino",
+      "labelEn": "Find my list in Kino search",
+      "type": "toggle",
+      "default": true,
+      "hint": "Un trabajo sube tus listas de AniList a la búsqueda de Kino.",
+      "hintEn": "A job syncs your AniList lists into Kino search."
     }
-  ]
+  ],
+  "jobs": [
+    {
+      "id": "sincatalogo",
+      "label": {
+        "es": "Llevar tu lista a la búsqueda de Kino",
+        "en": "Sync your list into Kino search"
+      },
+      "everyMin": 360,
+      "everyOptions": [
+        60,
+        360,
+        1440
+      ],
+      "runOn": "any",
+      "enabledBy": "catalogoOn"
+    }
+  ],
+  "visualBrowser": true,
+  "provides": {
+    "manga": {
+      "summary": "Capítulos de manga leídos: se marcan en tus listas de AniList y MyAnimeList. «whoami» dice qué cuenta tiene sesión.",
+      "calls": {
+        "markChapter": {
+          "in": {
+            "title": "string",
+            "chapter": "number",
+            "source": "string?",
+            "anilistId": "number?",
+            "malId": "number?",
+            "alts": "string[]?"
+          },
+          "out": "MangaMark"
+        },
+        "progress": {
+          "in": {
+            "title": "string",
+            "anilistId": "number?",
+            "malId": "number?"
+          },
+          "out": "MangaProgress"
+        },
+        "whoami": {
+          "in": {},
+          "out": "MangaWho"
+        },
+        "aprender": {
+          "in": {
+            "title": "string",
+            "anilistId": "number?",
+            "malId": "number?"
+          },
+          "out": "MangaAprendido"
+        }
+      },
+      "types": {
+        "MangaMark": {
+          "marked": "boolean",
+          "title": "string?",
+          "where": "string?",
+          "dup": "boolean?",
+          "reason": "string?"
+        },
+        "MangaProgress": {
+          "found": "boolean",
+          "progress": "number?",
+          "where": "string?",
+          "title": "string?",
+          "reason": "string?"
+        },
+        "MangaWho": {
+          "found": "boolean",
+          "anilist": "string?",
+          "mal": "string?"
+        },
+        "MangaAprendido": {
+          "learned": "boolean",
+          "total": "number?",
+          "title": "string?"
+        }
+      }
+    }
+  },
+  "bundles": [
+    "Susejing/kino-mangatrack"
+  ],
+  "bundleVersions": {
+    "Susejing/kino-mangatrack": "0.5.2"
+  }
 }

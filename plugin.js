@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.14.5";
+const VERSION = "0.15.0";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1960,8 +1960,213 @@ export async function action(key) {
 // caer en example.com y la sesión queda guardada) y «Probar conexión».
 // Es una vista pura: aquí solo se lee el almacén local, nada de red. El
 // método manual de Ajustes sigue ahí como respaldo.
+// ---------- Catálogo en la búsqueda de Kino, Asistente IA y Gestionar (0.15.0) ----------
+
+function hayCatalogo() { return typeof kino.catalog === "object" && kino.catalog !== null; }
+function hayIA() { return typeof kino.ai === "object" && kino.ai !== null; }
+function hayGestion() {
+  return typeof kino.manage === "object" && kino.manage !== null && typeof kino.manage.updates === "function";
+}
+
+// Corta un texto al tope sin partir un carácter en dos.
+function clipTxt(text, max) {
+  let t = String(text == null ? "" : text).slice(0, max);
+  if (/[\uD800-\uDBFF]$/.test(t)) t = t.slice(0, -1);
+  return t;
+}
+
+// search(): Kino pregunta por cada tecla; el catálogo local responde, sin red.
+// El trabajo «sincatalogo» es quien llena el catálogo con tus listas de AniList.
+export async function search(query) {
+  if (!hayCatalogo()) return [];
+  const q = String((query && query.q) || "").slice(0, 256);
+  try {
+    const page = await kino.catalog.search({ q, limit: 20 });
+    return (page.items || []).map((it) => ({
+      id: clipTxt(it.id, 128),
+      ref: clipTxt((it.data && it.data.al) || it.id, 128),
+      title: clipTxt(it.title, 200),
+      kind: "series",
+      poster: (it.data && it.data.cover) || undefined
+    }));
+  } catch (e) { return []; }
+}
+
+// resolve(): AniTrack marca tu progreso, no reproduce video. La ficha abre
+// (título, póster) y el play responde con este aviso amable; la cabecera
+// de la ficha abre la pantalla de AniTrack.
+export async function resolve(ref) {
+  throw kino.error("not_found",
+    "AniTrack marca tu progreso en AniList y MyAnimeList: no reproduce video. Toca el título de la ficha para abrir AniTrack.",
+    { ref: clipTxt(ref, 100) });
+}
+
+// El trabajo: lleva tus listas de anime de AniList al catálogo local para que
+// la búsqueda de Kino las encuentre. 2 peticiones (Viewer + MediaListCollection).
+export async function job(ctx) {
+  const id = ctx && ctx.id;
+  if (id !== "sincatalogo") return;
+  if (!hayCatalogo()) { kino.log("sincatalogo: este Kino no trae catálogo"); return; }
+  const t = tokenAniList();
+  if (!t) { kino.log("sincatalogo: sin sesión de AniList, nada que llevar"); return; }
+  const cabesas = { method: "POST", headers: { "content-type": "application/json" } };
+  const v = await fetchJson("https://graphql.anilist.co", {
+    ...cabesas, body: JSON.stringify({ query: "query { Viewer { id } }" })
+  });
+  const userId = v && v.data && v.data.Viewer && v.data.Viewer.id;
+  if (!userId) { kino.log("sincatalogo: AniList no dio el usuario"); return; }
+  const consulta = "query ($u: Int) { MediaListCollection(userId: $u, type: ANIME) { lists { status entries { status progress updatedAt media { id title { userPreferred } coverImage { medium } } } } } }";
+  const r = await fetchJson("https://graphql.anilist.co", {
+    ...cabesas, body: JSON.stringify({ query: consulta, variables: { u: userId } })
+  });
+  const listas = (r && r.data && r.data.MediaListCollection && r.data.MediaListCollection.lists) || [];
+  const porId = new Map();
+  for (const lista of listas) {
+    for (const entrada of ((lista && lista.entries) || [])) {
+      const medio = entrada && entrada.media;
+      if (!medio || !medio.id) continue;
+      const titulo = clipTxt((medio.title && (medio.title.userPreferred || medio.title.romaji)) || "", 300) || ("Anime " + medio.id);
+      const previo = porId.get(String(medio.id));
+      const actualizado = Number.isSafeInteger(entrada.updatedAt) ? entrada.updatedAt : 0;
+      if (!previo || actualizado > previo.sort) {
+        porId.set(String(medio.id), {
+          id: "al" + String(medio.id),
+          title: titulo,
+          sort: actualizado,
+          data: { al: Number(medio.id), cover: clipTxt((medio.coverImage && medio.coverImage.medium) || "", 300), estado: clipTxt(entrada.status || "", 20), prog: Number(entrada.progress) || 0 }
+        });
+      }
+      if (porId.size >= 3000) break;
+    }
+    if (porId.size >= 3000) break;
+  }
+  const items = [...porId.values()];
+  try { await kino.catalog.clear(); } catch (e) { /* catálogo nuevo: nada que limpiar */ }
+  for (let i = 0; i < items.length; i += 500) {
+    await kino.catalog.upsert(items.slice(i, i + 500));
+  }
+  kino.log("sincatalogo: " + items.length + " títulos de AniList en la búsqueda de Kino");
+}
+
+// Las herramientas del asistente: el modelo las pide, AniTrack las ejecuta.
+const AS_HERRAMIENTAS = [
+  { name: "mi_lista", description: "Busca en las listas de AniList de la persona (lo que ve, planea, dejó o completó).",
+    parameters: { type: "object", properties: { q: { type: "string", description: "texto a buscar dentro de los títulos" } }, required: ["q"] } },
+  { name: "buscar_anime", description: "Busca anime en AniList por título y devuelve fichas cortas (id, formato, año, episodios).",
+    parameters: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } },
+  { name: "tendencias", description: "Devuelve los animes en tendencia hoy en AniList.",
+    parameters: { type: "object", properties: {}, required: [] } }
+];
+
+async function herramientaLlamar(nombre, args) {
+  const q = String((args && args.q) || "").slice(0, 256);
+  if (nombre === "mi_lista") {
+    if (!hayCatalogo()) return [];
+    const page = await kino.catalog.search({ q, limit: 15 });
+    return (page.items || []).map((it) => ({
+      titulo: it.title,
+      estado: (it.data && it.data.estado) || "",
+      progreso: (it.data && it.data.prog) || 0
+    }));
+  }
+  const campos = "id title { userPreferred } format seasonYear episodes averageScore";
+  let gql = "";
+  if (nombre === "buscar_anime") {
+    gql = "query ($b: String) { Page(perPage: 8) { media(search: $b, type: ANIME, isAdult: false) { " + campos + " } } }";
+  } else if (nombre === "tendencias") {
+    gql = "query { Page(perPage: 8) { media(trending: ANIME, type: ANIME, isAdult: false) { " + campos + " } } }";
+  } else {
+    return null;
+  }
+  const r = await fetchJson("https://graphql.anilist.co", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: gql, variables: { b: q } })
+  });
+  return ((((r || {}).data || {}).Page || {}).media || []).map((m) => ({
+    id: m.id, titulo: m.title && m.title.userPreferred, formato: m.format,
+    ano: m.seasonYear, episodios: m.episodes, nota: m.averageScore
+  }));
+}
+
+// Una ronda de herramientas como mucho (2 preguntas de IA por toque, dentro
+// de los 60 s de la sesión y de los topes de kino.ai). Nunca lanza: el chat
+// muestra un mensaje honesto cuando la IA no está disponible.
+async function asistenteResponder(msjs) {
+  const mensajes = msjs.map((m) => ({ role: m.role, content: m.text }));
+  let a = null;
+  try {
+    a = await kino.ai.ask({ messages: mensajes, tools: AS_HERRAMIENTAS, toolChoice: "auto" });
+  } catch (e) {
+    return "La IA no respondió (" + String((e && (e.code || e.message)) || e).slice(0, 80) + ").";
+  }
+  if (!a || !a.ok) {
+    const extra = (a && a.retryAfterMs) ? (" Reintenta en " + Math.ceil(a.retryAfterMs / 1000) + " s.") : "";
+    return "La IA no está disponible ahora (" + ((a && a.error) || "refused") + ")." + extra;
+  }
+  if (a.toolCalls && a.toolCalls.length) {
+    mensajes.push({ role: "assistant", content: a.text || "", toolCalls: a.toolCalls });
+    for (const llamada of a.toolCalls.slice(0, 4)) {
+      let args = {};
+      try { args = JSON.parse(llamada.arguments || "{}"); } catch (e) { args = {}; }
+      let salida = null;
+      try { salida = await herramientaLlamar(llamada.name, args); }
+      catch (e2) { salida = { error: String((e2 && (e2.status || e2.code || e2.message)) || e2).slice(0, 120) }; }
+      mensajes.push({ role: "tool", toolCallId: llamada.id, content: JSON.stringify(salida).slice(0, 2000) });
+    }
+    try {
+      const b = await kino.ai.ask({ messages: mensajes, tools: AS_HERRAMIENTAS });
+      if (b && b.ok) return b.text || "…";
+      if (a.text) return a.text;
+      return "La IA se quedó a mitad de camino (" + ((b && b.error) || "refused") + ").";
+    } catch (e3) {
+      if (a.text) return a.text;
+      return "La IA no terminó (" + String((e3 && (e3.code || e3.message)) || e3).slice(0, 80) + ").";
+    }
+  }
+  return a.text || "…";
+}
+
+// La pantalla del asistente: chat con historial en el estado de la pantalla
+// (vive solo mientras está abierta, como el borrador del formulario).
+function asistenteTree(st) {
+  const msjs = (st && st.asMsjs) || [];
+  const ocupado = !!(st && st.asBusy);
+  const burbuja = (m, i) => ({ type: "Card", key: "msj" + i, padding: 12, gap: 4, children: [
+    { type: "Text", text: m.role === "user" ? "Tú" : "Asistente",
+      textEn: m.role === "user" ? "You" : "Assistant",
+      style: "caption", color: m.role === "user" ? "muted" : "primary" },
+    { type: "Text", text: m.text, textEn: m.textEn || m.text, style: "p" }
+  ] });
+  return {
+    type: "Scaffold", layout: "fill",
+    appBar: { type: "AppBar", mergeWithKinoBar: true, dense: true, title: "Asistente", titleEn: "Assistant",
+      leading: { type: "IconButton", icon: "close", labelText: "Volver", labelTextEn: "Back", onPressed: { pop: true } } },
+    body: { type: "Column", gap: 8, children: [
+      { type: "ListView", key: "chat", flex: 1, stickToBottom: true, padding: 12, gap: 8,
+        items: [
+          ...(msjs.length ? msjs.map(burbuja) : [{ type: "Text", key: "saludo",
+            text: "Pregúntame por tu lista, por un anime o qué ver hoy: puedo mirar tu AniList y las tendencias. Lo que escribas va al servicio de IA de Kino, y una respuesta de IA puede equivocarse: revísala.",
+            textEn: "Ask about your list, an anime, or what to watch today: I can look at your AniList and what is trending. What you write goes to Kino's AI service, and an AI answer can be wrong: double-check it.",
+            style: "p", color: "muted" }]),
+          ...(ocupado ? [{ type: "Text", key: "pensando", text: "Pensando…", textEn: "Thinking…", style: "caption", color: "muted" }] : [])
+        ] },
+      { type: "Form", key: "asForm", onSubmitted: "asEnviar", gap: 8, padding: 12, children: [
+        { type: "TextField", key: "q", labelText: "Pregúntale algo", labelTextEn: "Ask something",
+          multiline: true, maxLength: 500, required: true },
+        { type: "ElevatedButton", icon: "send", labelText: "Enviar", labelTextEn: "Send", submit: true }
+      ] }
+    ] }
+  };
+}
+
 export async function screen(arg) {
   const state = (arg && arg.state) || arg || {};
+
+  // La ruta del asistente vive dentro del mismo lienzo de la pantalla.
+  if (arg && arg.route && arg.route.name === "asistente") {
+    return asistenteTree(state);
+  }
+
   let alNombre = "";
 
   let malNombre = "";
@@ -2015,6 +2220,22 @@ export async function screen(arg) {
       { type: "ElevatedButton", icon: "sync", fill: true,
         labelText: "Probar conexión", labelTextEn: "Test connection",
         onPressed: "probar2" },
+      ...(hayIA() ? [{ type: "ElevatedButton", icon: "auto_awesome", fill: true,
+        labelText: "Asistente IA", labelTextEn: "AI assistant",
+        onPressed: "abrirAsistente" }] : []),
+      ...(hayGestion() ? [
+        { type: "Text", text: "Gestionar", textEn: "Manage", style: "h3" },
+        { type: "Text",
+          text: "Mantiene al día los demás plugins de Susejing instalados en este Kino, de una sola vez.",
+          textEn: "Keeps your other Susejing plugins installed on this Kino up to date, all at once.",
+          style: "p", color: "muted" },
+        ...(state.gest && state.gest.resumen ? [{ type: "Text", text: String(state.gest.resumen), style: "p" }] : []),
+        { type: "TextButton", icon: "search", labelText: "Revisar actualizaciones", labelTextEn: "Check for updates",
+          onPressed: "gestRevisar" },
+        { type: "ElevatedButton", icon: "sync", fill: true,
+          labelText: "Actualizar todos los de Susejing", labelTextEn: "Update all Susejing plugins",
+          onPressed: "gestActualizar" }
+      ] : []),
       { type: "Text",
         text: "¿No abre la ventanita? El método manual de siempre sigue en Ajustes ▸ AniTrack.",
         textEn: "No window? The manual method is still in Settings ▸ AniTrack.",
@@ -2196,6 +2417,64 @@ export async function screenEvent(ev) {
     return { state: { malNombre: "" },
       toast: "Sesión de MyAnimeList cerrada en este aparato; si pegaste una dirección a mano en Ajustes, esa sigue activa",
       toastEn: "MyAnimeList session closed on this device; if you pasted an address by hand in Settings, that one stays active" };
+  }
+
+  if (nombre === "abrirAsistente") {
+    if (!hayIA()) {
+      return { toast: "Esta versión de Kino no trae el asistente de IA",
+        toastEn: "This version of Kino does not include the AI assistant" };
+    }
+    return { route: { push: "asistente" } };
+  }
+
+  if (nombre === "asEnviar") {
+    if (ev.route && ev.route.name && ev.route.name !== "asistente") return null;
+    if (!hayIA()) {
+      return { toast: "Esta versión de Kino no trae el asistente de IA",
+        toastEn: "This version of Kino does not include the AI assistant" };
+    }
+    const q = String((ev.value && ev.value.q) || "").trim();
+    if (!q) return null;
+    const msjs = (((ev.state || {}).asMsjs) || []).slice(-20);
+    msjs.push({ role: "user", text: q.slice(0, 500) });
+    const respuesta = await asistenteResponder(msjs);
+    msjs.push({ role: "assistant", text: String(respuesta || "…").slice(0, 4000) });
+    return { state: { asMsjs: msjs, asBusy: false } };
+  }
+
+  if (nombre === "gestRevisar") {
+    if (!hayGestion()) {
+      return { toast: "Este Kino no trae Gestionar",
+        toastEn: "This Kino does not include Manage" };
+    }
+    try {
+      const lista = await kino.manage.updates();
+      const lineas = (Array.isArray(lista) ? lista : []).map((p) =>
+        "• " + String((p && (p.name || p.repo || p.id)) || "plugin") + ": " +
+        ((p && p.update) ? ("actualización disponible " + String((p.update && (p.update.version || p.update)) || "")) : "al día"));
+      return { state: { gest: { resumen: lineas.length ? lineas.join("\n").slice(0, 500) : "No hay otros plugins de Susejing instalados." } } };
+    } catch (e) {
+      return { toast: "No se pudo revisar (" + String((e && (e.code || e.message)) || e).slice(0, 60) + ")",
+        toastEn: "Could not check (" + String((e && (e.code || e.message)) || e).slice(0, 60) + ")" };
+    }
+  }
+
+  if (nombre === "gestActualizar") {
+    if (!hayGestion()) {
+      return { toast: "Este Kino no trae Gestionar",
+        toastEn: "This Kino does not include Manage" };
+    }
+    try {
+      const r = await kino.manage.updateAll({});
+      if (r && r.started) return { toast: "Actualización en marcha; Kino te avisa al terminar", toastEn: "Update started; Kino tells you when it is done" };
+      if (r && r.running) return { toast: "Ya hay una actualización corriendo", toastEn: "An update is already running" };
+      return { toast: "No se inició la pasada", toastEn: "The update did not start" };
+    } catch (e) {
+      const code = String((e && e.code) || "");
+      if (code === "auto_update_off") return { toast: "Las actualizaciones automáticas están apagadas en Ajustes", toastEn: "Automatic updates are off in Settings" };
+      return { toast: "No se pudo iniciar (" + (code || String(e).slice(0, 60)) + ")",
+        toastEn: "Could not start (" + (code || String(e).slice(0, 60)) + ")" };
+    }
   }
 
   return null;
