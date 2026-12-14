@@ -2104,15 +2104,38 @@ async function herramientaLlamar(nombre, args) {
 // Una ronda de herramientas como mucho (2 preguntas de IA por toque, dentro
 // de los 60 s de la sesión y de los topes de kino.ai). Nunca lanza: el chat
 // muestra un mensaje honesto cuando la IA no está disponible.
+// Respaldo con SusejingIA (0.15.3): si Kilo no responde (saturada, sin aprobar o
+// sin red), el asistente pregunta a SusejingIA (si esta instalada y con llaves).
+async function siaResponder(msjs) {
+  try {
+    if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return null;
+    const ultima = msjs[msjs.length - 1];
+    const prompt = ultima && ultima.role === "user" ? ultima.text : msjs.map((m) => m.text).join("\n");
+    if (!String(prompt || "").trim()) return null;
+    const hist = msjs.slice(0, -1).map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: m.text }));
+    const rs = await kino.plugins.callAll("sia", "ask", {
+      prompt: String(prompt),
+      system: "Eres el asistente de anime y manga de AniTrack. Responde claro, breve y en el idioma del usuario.",
+      history: hist
+    }, { only: ["susejing/susejingia"] });
+    const buena = (rs || []).find((e) => e && e.ok && e.value && typeof e.value.text === "string" && e.value.text.trim());
+    return buena ? String(buena.value.text).trim() : null;
+  } catch (e) { return null; }
+}
+
 async function asistenteResponder(msjs) {
   const mensajes = msjs.map((m) => ({ role: m.role, content: m.text }));
   let a = null;
   try {
     a = await kino.ai.ask({ messages: mensajes, tools: AS_HERRAMIENTAS, toolChoice: "auto" });
   } catch (e) {
+    const respuesto = await siaResponder(msjs);
+    if (respuesto) return respuesto;
     return "La IA no respondió (" + String((e && (e.code || e.message)) || e).slice(0, 80) + ").";
   }
   if (!a || !a.ok) {
+    const respuesto = await siaResponder(msjs);
+    if (respuesto) return respuesto;
     const codigo = (a && a.error) || "refused";
     const extra = (a && a.retryAfterMs) ? (" Reintenta en " + Math.ceil(a.retryAfterMs / 1000) + " s.") : "";
     if (codigo === "refused" && !(a && a.retryAfterMs)) {
@@ -2134,9 +2157,13 @@ async function asistenteResponder(msjs) {
       const b = await kino.ai.ask({ messages: mensajes, tools: AS_HERRAMIENTAS });
       if (b && b.ok) return b.text || "…";
       if (a.text) return a.text;
+      const r2 = await siaResponder(msjs);
+      if (r2) return r2;
       return "La IA se quedó a mitad de camino (" + ((b && b.error) || "refused") + ").";
     } catch (e3) {
       if (a.text) return a.text;
+      const r3 = await siaResponder(msjs);
+      if (r3) return r3;
       return "La IA no terminó (" + String((e3 && (e3.code || e3.message)) || e3).slice(0, 80) + ").";
     }
   }
