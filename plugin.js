@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.2";
+const VERSION = "0.15.4";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1514,6 +1514,21 @@ export async function proto_manga_markChapter(arg) {
     manga = { anilist: null, mal: malDeArg, titulo: title, leido: null };
     kino.log("manga: solo MAL, por el id exacto del lector (id " + malDeArg + ")");
   }
+  // v0.15.4 — LA IA AL RESCATE: todo lo demás falló (AniList, +18, otros
+// nombres, MangaDex, MAL). SusejingIA propone el nombre original y se
+  // reintenta con la vara de siempre. Sin IA, sin cambio alguno.
+  if (!manga || (!manga.anilist && !manga.mal)) {
+    const candsIa = await siaCandidatos(title);
+    for (let ci = 0; ci < candsIa.length; ci++) {
+      if (manga && (manga.anilist || manga.mal)) break;
+      let mIa = null;
+      try { mIa = await resolverManga(0, 0, candsIa[ci], anilistToken, null); } catch (eIa) { mIa = null; }
+      if (mIa && (mIa.anilist || mIa.mal)) {
+        manga = mIa;
+        kino.log("manga: la IA dio el nombre original («" + candsIa[ci].slice(0, 50) + "»)");
+      }
+    }
+  }
   if (!manga || (!manga.anilist && !manga.mal)) {
     kino.log("manga: no encontrada en AniList («" + title.slice(0, 60) + "»)");
     return { marked: false, reason: "no-encontrada", title: title };
@@ -2106,7 +2121,40 @@ async function herramientaLlamar(nombre, args) {
 // muestra un mensaje honesto cuando la IA no está disponible.
 // Respaldo con SusejingIA (0.15.3): si Kilo no responde (saturada, sin aprobar o
 // sin red), el asistente pregunta a SusejingIA (si esta instalada y con llaves).
-async function siaResponder(msjs) {
+async // v0.15.4 — LA IA AL RESCATE: pide a SusejingIA (puerta «ai») hasta 3
+// candidatos del título original (romaji o inglés) de un título que
+// llegó traducido al español. La IA NUNCA decide: los candidatos pasan
+// por el mismo emparejamiento exigente de resolverManga. Sin
+// SusejingIA instalada, o ante cualquier falla, devuelve [] y el flujo
+// queda exactamente como antes.
+async function siaCandidatos(title) {
+  try {
+    if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return [];
+    const rs = await kino.plugins.callAll("sia", "ask", {
+      prompt: "El título «" + title + "» está traducido al español. Devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 3 candidatos del título ORIGINAL de la obra (romaji o inglés), del más probable al menos probable. Sin explicaciones.",
+      system: "Eres un ayudante de búsqueda de manga y anime. Respondes solo JSON válido, sin markdown."
+    }, { only: ["susejing/susejingia"] });
+    const buena = (rs || []).find((e) => e && e.ok && e.value && typeof e.value.text === "string" && e.value.text.trim());
+    if (!buena) return [];
+    const sj = String(buena.value.text).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+    const o = JSON.parse(sj);
+    const arr = Array.isArray(o && o.candidatos) ? o.candidatos : [];
+    const q0 = normTitulo(title);
+    const out = [];
+    for (let i = 0; i < arr.length && out.length < 3; i++) {
+      const s2 = String(arr[i] || "").trim().slice(0, 120);
+      if (!s2 || s2.length < 2 || s2 === title) continue;
+      const nq = normTitulo(s2);
+      if (nq && nq === q0) continue;
+      let repetido = false;
+      for (let j = 0; j < out.length; j++) { const nj = normTitulo(out[j]); if (nq && nj && nq === nj) { repetido = true; break; } }
+      if (repetido) continue;
+      out.push(s2);
+    }
+    return out;
+  } catch (e) { return []; }
+}
+function siaResponder(msjs) {
   try {
     if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return null;
     const ultima = msjs[msjs.length - 1];
