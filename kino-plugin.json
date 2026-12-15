@@ -2,7 +2,7 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.15.9",
+  "version": "0.15.10",
   "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -14,6 +14,7 @@
     "myanimelist.net",
     "arm.haglund.dev",
     "api.mangadex.org",
+    "api.mangabaka.org",
     "example.com"
   ],
   "capabilities": [
@@ -239,7 +240,7 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "dc7b270215256ceeb16e4dea77e4b5d0d3e3d19f6be1ba04c1ab68ac4c66c8313e85080542ecfe2eb8fca1206257868312288987910d26a647bf1fb19b4f870b"
+    "value": "f6f6b7ec5759c07c7a3321c550506483769ca134a8ddcd22fc4258948c33cebd65e6145bd2110d6d973a40bbe7c15e1c3c50200b5147f37131b64ba9fd51b407"
   },
   "consumes": {
     "sia": {
