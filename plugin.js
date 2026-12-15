@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-// AniTrack v0.15.10 — EL PUENTE MANGABAKA Y LA SÉPTIMA TANDA. Del log
+// Re-publicada como 0.15.11 (idéntica a la 0.15.10) para reventar cachés de descarga.
+// AniTrack v0.15.11 — EL PUENTE MANGABAKA Y LA SÉPTIMA TANDA. Del log
 // del teléfono (15 dic): (1) PUENTE NUEVO — cuando AniList, MangaDex y
 // MAL no hallan la serie, se pregunta a MangaBaka (api.mangabaka.org,
 // API pública sin llave, base abierta de manga/manhwa/manhua que supera
@@ -245,7 +246,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.10";
+const VERSION = "0.15.11";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
