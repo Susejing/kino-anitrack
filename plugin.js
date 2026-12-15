@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.5";
+const VERSION = "0.15.6";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1993,6 +1993,7 @@ function clipTxt(text, max) {
 // search(): Kino pregunta por cada tecla; el catálogo local responde, sin red.
 // El trabajo «sincatalogo» es quien llena el catálogo con tus listas de AniList.
 export async function search(query) {
+  await null;
   if (!hayCatalogo()) return [];
   const q = String((query && query.q) || "").slice(0, 256);
   try {
@@ -2011,6 +2012,7 @@ export async function search(query) {
 // (título, póster) y el play responde con este aviso amable; la cabecera
 // de la ficha abre la pantalla de AniTrack.
 export async function resolve(ref) {
+  await null;
   throw kino.error("not_found",
     "AniTrack marca tu progreso en AniList y MyAnimeList: no reproduce video. Toca el título de la ficha para abrir AniTrack.",
     { ref: clipTxt(ref, 100) });
@@ -2019,6 +2021,7 @@ export async function resolve(ref) {
 // El trabajo: lleva tus listas de anime de AniList al catálogo local para que
 // la búsqueda de Kino las encuentre. 2 peticiones (Viewer + MediaListCollection).
 export async function job(ctx) {
+  await null;
   const id = ctx && ctx.id;
   if (id !== "sincatalogo") return;
   if (!hayCatalogo()) { kino.log("sincatalogo: este Kino no trae catálogo"); return; }
