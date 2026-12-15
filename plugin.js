@@ -14,6 +14,27 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// AniTrack v0.15.10 — EL PUENTE MANGABAKA Y LA SÉPTIMA TANDA. Del log
+// del teléfono (15 dic): (1) PUENTE NUEVO — cuando AniList, MangaDex y
+// MAL no hallan la serie, se pregunta a MangaBaka (api.mangabaka.org,
+// API pública sin llave, base abierta de manga/manhwa/manhua que supera
+// a MangaUpdates en alcance y trae los ids EXACTOS de AniList y MAL por
+// serie); la vara de calce es la de siempre y los fallos se cachean 6 h.
+// (2) CINCO series del log al mapa con ids verificados contra las fichas
+// oficiales: «Sueños en libertad» = «Dreaming Freedom» (MAL 147636; el
+// id de AniList se completa solo por idMal), «Cómo hacer dormir a la
+// Reina de la Luna» = «Tsuki no Joou no Nekashitsukekata» (AniList
+// 214107, MAL 193838), «El algoritmo del primer amor» = «Hatsukoi
+// Algorithm» (AniList 215975), «Cállate dragona malvada, ya no quiero
+// criar hijos contigo» = «Bizui Elong Wo Bu Xiang Zai Gen Ni Dai Haizi
+// Le» (AniList 182852 — la misma serie que el log ya marcó por su
+// nombre en pinyin) y «El Poema de un Corazón Palpitante» = «Ghost
+// Dating Simulation» (AniList 187459, MAL 181148). Los dos manhua que
+// NO están en AniList ni MAL («An Evil Master and His Disciples»,
+// «Después de Obtener Riqueza y Libertad…») quedan en manos del puente
+// de MangaBaka. (3) Sin cambios de lógica en el marcado: el puente solo
+// entra cuando TODO lo demás falló, justo antes del rescate de IA.
+
 // AniTrack v0.14.5 — LA SEXTA TANDA Y EL PISO HONESTO. Del log fresco
 // del teléfono (12-13 dic): (1) CUATRO mangas con título en español que
 // AniList guarda bajo su nombre en inglés/coreano entran al mapa del
@@ -224,7 +245,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.9";
+const VERSION = "0.15.10";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -1127,7 +1148,19 @@ const MAPA_TITULOS = {
   "copiando habilidades con afinidad": { al: 217660, mal: 196874 },
   "manual de reeducacion de damas nobles": { al: 206766, mal: 190681 },
   "descubri que era la hija de un actor top": { al: 0, mal: 190193 },
-  "no soy una leyenda marcial": { al: 0, mal: 176975 }
+  "no soy una leyenda marcial": { al: 0, mal: 176975 },
+  // v0.15.10 — la séptima tanda del log (15 dic): los títulos que el
+  // resolutor botó una y otra vez, con ids verificados contra las fichas
+  // oficiales de AniList y MAL. «Sueños en libertad» solo tiene MAL
+  // verificado (Dreaming Freedom, 147636): el camino por idMal completa
+  // el id de AniList solo. Los manhua que NO están en AniList ni MAL
+  // («An Evil Master and His Disciples», «Después de Obtener Riqueza y
+  // Libertad…») no van aquí: para esos está el puente de MangaBaka.
+  "suenos en libertad": { al: 0, mal: 147636 },
+  "como hacer dormir a la reina de la luna": { al: 214107, mal: 193838 },
+  "el algoritmo del primer amor": { al: 215975, mal: 0 },
+  "callate dragona malvada ya no quiero criar hijos contigo": { al: 182852, mal: 0 },
+  "el poema de un corazon palpitante": { al: 187459, mal: 181148 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1382,6 +1415,85 @@ async function idsMangaDex(titulo, alts) {
   return null;
 }
 
+// v0.15.10 — el puente de MangaBaka: la base de datos abierta que junta
+// manga, manhwa y manhua (incluidos los que AniList ni MAL conocen) y
+// publica en cada serie un mapa «source» con sus ids EXACTOS de AniList,
+// MAL, MangaUpdates y más. API pública sin llave: GET /v1/series/search
+// en api.mangabaka.org (el host api.mangabaka.dev viejo está deprecado).
+// La misma vara de calce del puente de MangaDex: exacto tras normalizar
+// o contención de 10+, y NADA de marcar por parecido vago. Si MangaBaka
+// conoce la serie pero no tiene id de AniList ni MAL, no hay dónde
+// marcar: se avisa y se cachea el fallo para no martillar la API.
+// Caché de éxitos (7 días) y de fallos (6 h) en el almacén local.
+async function idsMangaBaka(titulo, alts) {
+  await null;
+  const t = String(titulo || "").trim();
+  if (!t) return null;
+  const clave = "mbIds:" + t.slice(0, 80);
+  let cache = null;
+  try { cache = leerJson(clave); } catch (e) { cache = null; }
+  if (cache && typeof cache === "object") {
+    if (cache.al || cache.mal) return cache;
+    if (cache.fallo && Date.now() - cache.fallo < 6 * 3600000) return null;
+  }
+  // Cadena de términos como en MangaDex: título tal cual, sin signos y
+  // los otros nombres del lector (MangaBaka guarda títulos en muchos
+  // idiomas, pero el español de las fuentes no siempre está).
+  const terminos = [t];
+  const tSin = tituloSinSignos(t);
+  if (tSin && tSin !== t) terminos.push(tSin);
+  (Array.isArray(alts) ? alts : []).forEach((s) => {
+    const v = String(s || "").trim().slice(0, 120);
+    if (v && terminos.indexOf(v) < 0 && terminos.length < 4) terminos.push(v);
+  });
+  for (let ti = 0; ti < terminos.length; ti++) {
+    try {
+      const url = "https://api.mangabaka.org/v1/series/search?q=" +
+        encodeURIComponent(terminos[ti].slice(0, 120)) + "&limit=5";
+      const r = await fetchJson(url);
+      // La respuesta trae las series en un arreglo; el nombre del campo
+      // no está congelado en la documentación, así que se acepta el
+      // primero que venga (items/results/data/series).
+      const lista = r && (Array.isArray(r.items) ? r.items
+        : Array.isArray(r.results) ? r.results
+        : Array.isArray(r.data) ? r.data
+        : Array.isArray(r.series) ? r.series : null);
+      if (!lista) { kino.log("manga: puente MangaBaka respondió sin lista de series"); continue; }
+      for (let i = 0; i < lista.length; i++) {
+        const s = lista[i] || {};
+        const nombres = [s.title, s.native_title, s.romanized_title]
+          .concat(Array.isArray(s.secondary_titles)
+            ? s.secondary_titles.map((x) => (x && (x.title || x)) || "") : []);
+        const q = normTitulo(terminos[ti]);
+        let calza = false;
+        for (let n = 0; n < nombres.length && !calza; n++) {
+          const nt = normTitulo(nombres[n]);
+          if (!nt) continue;
+          if (nt === q) calza = true;
+          else if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) calza = true;
+        }
+        if (!calza) continue;
+        const src = s.source || {};
+        const de = (x) => { const v = x && typeof x === "object" ? x.id : x; const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
+        const al = de(src.anilist), mal = de(src.my_anime_list);
+        if (!al && !mal) {
+          kino.log("manga: MangaBaka la conoce («" + String(s.title || "").slice(0, 40) +
+            "») pero no está en AniList ni MAL: no hay dónde marcar");
+          break;
+        }
+        const res = { al: al, mal: mal };
+        try { guardarJson(clave, res, 7 * 86400000); } catch (e2) { /* caché */ }
+        kino.log("manga: puente MangaBaka ✓ «" + String(s.title || "").slice(0, 40) + "»: al " + al + ", mal " + mal);
+        return res;
+      }
+    } catch (e) {
+      kino.log("manga: puente MangaBaka falló:", String((e && e.message) || e).slice(0, 100));
+    }
+  }
+  try { guardarJson(clave, { fallo: Date.now() }, 21600000); } catch (e) { /* caché */ }
+  return null;
+}
+
 // El progreso de manga que hay hoy en la lista de MAL de la persona
 // (para no rebajarla jamás).
 async function progresoMangaMAL(malId) {
@@ -1514,8 +1626,29 @@ export async function proto_manga_markChapter(arg) {
     manga = { anilist: null, mal: malDeArg, titulo: title, leido: null };
     kino.log("manga: solo MAL, por el id exacto del lector (id " + malDeArg + ")");
   }
+  // v0.15.10 — el puente de MangaBaka, el último antes de la IA: cubre
+  // manga, manhwa y manhua que AniList ni MAL conocen (o que sus
+  // buscadores no hallan por el título en español) y entrega ids
+  // verificados de ambos cuando existen.
+  if (!manga || (!manga.anilist && !manga.mal)) {
+    const mb = await idsMangaBaka(title, alts);
+    if (mb && (mb.al || mb.mal)) {
+      let media4 = null;
+      if (mb.al) media4 = await resolverManga(mb.al, 0, title, anilistToken);
+      if (!media4 && mb.mal) media4 = await resolverManga(0, mb.mal, title, anilistToken);
+      if (media4) {
+        manga = media4;
+        if (!manga.mal && mb.mal) manga.mal = mb.mal;
+        kino.log("manga: hallada por el puente de MangaBaka («" + title.slice(0, 40) + "»)");
+      } else if ((mb.al && anilistToken) || (mb.mal && malListo)) {
+        manga = { anilist: (mb.al && anilistToken) ? mb.al : null,
+          mal: (mb.mal && malListo) ? mb.mal : null, titulo: title, leido: null };
+        kino.log("manga: ids del puente de MangaBaka («" + title.slice(0, 40) + "»)");
+      }
+    }
+  }
   // v0.15.4 — LA IA AL RESCATE: todo lo demás falló (AniList, +18, otros
-// nombres, MangaDex, MAL). SusejingIA propone el nombre original y se
+// nombres, MangaDex, MAL, MangaBaka). SusejingIA propone el nombre original y se
   // reintenta con la vara de siempre. Sin IA, sin cambio alguno.
   if (!manga || (!manga.anilist && !manga.mal)) {
     const candsIa = await siaCandidatos(title);
