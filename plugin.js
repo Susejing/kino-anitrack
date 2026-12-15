@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.6";
+const VERSION = "0.15.9";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -2124,7 +2124,7 @@ async function herramientaLlamar(nombre, args) {
 // muestra un mensaje honesto cuando la IA no está disponible.
 // Respaldo con SusejingIA (0.15.3): si Kilo no responde (saturada, sin aprobar o
 // sin red), el asistente pregunta a SusejingIA (si esta instalada y con llaves).
-async // v0.15.4 — LA IA AL RESCATE: pide a SusejingIA (puerta «ai») hasta 3
+// v0.15.4 — LA IA AL RESCATE: pide a SusejingIA (puerta «ai») hasta 3
 // candidatos del título original (romaji o inglés) de un título que
 // llegó traducido al español. La IA NUNCA decide: los candidatos pasan
 // por el mismo emparejamiento exigente de resolverManga. Sin
