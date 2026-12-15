@@ -2,7 +2,7 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.15.7",
+  "version": "0.15.8",
   "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -237,15 +237,9 @@
       }
     }
   },
-  "bundles": [
-    "Susejing/kino-mangatrack"
-  ],
-  "bundleVersions": {
-    "Susejing/kino-mangatrack": "0.5.10"
-  },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "371d67dcf01a4ba8fa217b5fb83fc4103272716f652ccded4c24a9b3ec7e022f5b1cc2a82ed76aa1c5acb6797d1b8a8e28b3de7b311a549b59c348bbbe5ccd0d"
+    "value": "8dfaf495209d24459dfb3d8901bd3cdeb625817cfccde1bcacc3f30664eea49e77277b574120e33af4176b869fbd66143bd2d88d94e092ea24f4105664d20c07"
   },
   "consumes": {
     "sia": {
