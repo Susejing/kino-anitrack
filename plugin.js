@@ -224,7 +224,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.4";
+const VERSION = "0.15.5";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -2154,7 +2154,8 @@ async function siaCandidatos(title) {
     return out;
   } catch (e) { return []; }
 }
-function siaResponder(msjs) {
+async function siaResponder(msjs) {
+  await null;
   try {
     if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return null;
     const ultima = msjs[msjs.length - 1];
