@@ -14,7 +14,21 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-// 0.15.12: re-firmada con cripto validado (RFC 8032). Las firmas de la 0.15.10 y 0.15.12 nacieron inválidas: esa era la causa real del aviso.
+// 0.15.13: la octava tanda del log (16 dic, 02:34-02:37, ya con la 0.15.12
+// activa): (1) TRES series que seguían sin marcar entran al mapa con ids
+// verificados contra las fichas oficiales: «El Apocalipsis Ya Está Aquí» =
+// «The End Has Come» (AniList 189981, MAL 180788), «Take The Fairies Of
+// The Cultivation World To Be Invincible» = «Daizhe Xiuzhen Jie Xianzimen
+// Tianxia Wudi» (AniList 148617; sin MAL) y «An Evil Master and His
+// Disciples» = «Fanpai Shizun De Wo Dai Zhe Tudi Men Tian Xia Wu Di»
+// (AniList 154726; sin MAL). «Después de Obtener Riqueza y Libertad…» no
+// está en AniList ni MAL (verificado hoy): solo el puente de MangaBaka
+// puede conocerla. (2) EL PUENTE MANGABAKA YA DEJA RASTRO: cuando agota
+// sus términos sin hallazgo, lo dice en el log (antes fallaba en
+// silencio y no se sabía si corría). (3) El «resolver por id falló»
+// ahora dice QUÉ id falló (el 404 de las 02:37 quedó sin culpable
+// nombrado). Re-firmada con el cripto validado de la 0.15.12.
+// 0.15.12: re-firmada con cripto validado (RFC 8032). Las firmas de la 0.15.10 y 0.15.11 nacieron inválidas: esa era la causa real del aviso.
 // AniTrack v0.15.12 — EL PUENTE MANGABAKA Y LA SÉPTIMA TANDA. Del log
 // del teléfono (15 dic): (1) PUENTE NUEVO — cuando AniList, MangaDex y
 // MAL no hallan la serie, se pregunta a MangaBaka (api.mangabaka.org,
@@ -246,7 +260,7 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.12";
+const VERSION = "0.15.13";
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -932,7 +946,10 @@ async function resolverManga(anilistId, malId, title, token, alts) {
       const r = await fetchJson("https://graphql.anilist.co", { method: "POST", headers: headers, body: { json: porId } });
       media = (r && r.data && r.data.Media) || null;
     } catch (e) {
-      kino.log("manga: resolver por id falló:", String((e && e.message) || e).slice(0, 120));
+      // v0.15.13 — el log ahora nombra al culpable: sin el id, un 404
+      // así queda sin explicación (pasó el 16 dic a las 02:37).
+      kino.log("manga: resolver por id falló (al " + (anilistId || 0) +
+        ", mal " + (malId || 0) + "):", String((e && e.message) || e).slice(0, 120));
     }
   }
   // v0.14.0 — si el camino por ids no dio fruto y hay título, SE SIGUE
@@ -1161,7 +1178,21 @@ const MAPA_TITULOS = {
   "como hacer dormir a la reina de la luna": { al: 214107, mal: 193838 },
   "el algoritmo del primer amor": { al: 215975, mal: 0 },
   "callate dragona malvada ya no quiero criar hijos contigo": { al: 182852, mal: 0 },
-  "el poema de un corazon palpitante": { al: 187459, mal: 181148 }
+  "el poema de un corazon palpitante": { al: 187459, mal: 181148 },
+  // v0.15.13 — la octava tanda del log (16 dic, 02:34-02:37, ya con la
+  // 0.15.12 activa): ids verificados hoy contra las fichas oficiales
+  // (anilist.co/manga/<id> y myanimelist.net/manga/<id>). «El
+  // Apocalipsis Ya Está Aquí» = «The End Has Come» / «Jongmari
+  // Chajawassda» (AniList 189981, MAL 180788). «Take The Fairies Of The
+  // Cultivation World To Be Invincible» = «Daizhe Xiuzhen Jie Xianzimen
+  // Tianxia Wudi» (AniList 148617; la serie no existe en MAL).
+  // «An Evil Master and His Disciples» = «Fanpai Shizun De Wo Dai Zhe
+  // Tudi Men Tian Xia Wu Di» (AniList 154726; tampoco está en MAL).
+  // «Después de Obtener Riqueza y Libertad…» sigue sin AniList ni MAL
+  // (verificado hoy): para esa, solo el puente de MangaBaka.
+  "el apocalipsis ya esta aqui": { al: 189981, mal: 180788 },
+  "take the fairies of the cultivation world to be invincible": { al: 148617, mal: 0 },
+  "an evil master and his disciples": { al: 154726, mal: 0 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1491,6 +1522,10 @@ async function idsMangaBaka(titulo, alts) {
       kino.log("manga: puente MangaBaka falló:", String((e && e.message) || e).slice(0, 100));
     }
   }
+  // v0.15.13 — sin hallazgo YA DEJA RASTRO: hasta ahora el puente
+  // fallaba en silencio y el log nunca mostraba que había corrido.
+  kino.log("manga: puente MangaBaka sin hallazgo para «" + t.slice(0, 40) +
+    "» (" + terminos.length + " términos probados)");
   try { guardarJson(clave, { fallo: Date.now() }, 21600000); } catch (e) { /* caché */ }
   return null;
 }
