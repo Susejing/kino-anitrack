@@ -6,7 +6,7 @@
   "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
-  "description": "Actualiza tu progreso de anime y manga en AniList y MyAnimeList cada vez que terminas un episodio, película o capítulo, venga de la fuente que venga en Kino. Iniciar sesión es tocar, autorizar y listo: la ventanita se cierra sola.",
+  "description": "Lleva tu pasión por el anime y manga al siguiente nivel! Gestiona tu colección, registra tu progreso y sincroniza tus listas de AniList y MyAnimeList directamente desde Kinoverse.",
   "hosts": [
     "graphql.anilist.co",
     "anilist.co",
