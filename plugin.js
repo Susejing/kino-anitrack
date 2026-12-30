@@ -260,7 +260,19 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.16";
+const VERSION = "0.15.17";
+// 0.15.17 «EL PINYIN QUE NADIE ADIVINA»: la persona leyó «Cultivo
+// Dual con mi HAREM de Bellezas Inmortales» (MangaOni) y no marcaba;
+// la serie ESTÁ en AniList, pero bajo «Juese Daolü Dou Shuo Wu Huang
+// Tizhi Wudi» — el pinyin de 绝色道侣都说吾皇体质无敌, un título
+// que ni la IA ni los puentes podían adivinar (MangaDex tampoco la
+// tiene bajo el nombre en español). DOS cosas: (1) décima tanda del
+// mapa con el id verificado contra el links.al de la ficha oficial de
+// MangaDex (AniList 161417; sin MAL); (2) normTitulo aprende LOS TONOS
+// DEL PINYIN (ā á ǎ à, ē é ě è, ī í ǐ ì, ō ó ǒ ò, ū ú ǔ ù, ǖ ǘ ǚ ǜ,
+// más ń ǹ ň): AniList guarda manhuas chinos con su romanización y a
+// veces lleva tonos — un título con tonos jamás calzaba con el mismo
+// título escrito plano. Ahora sí.
 // 0.15.16 «LA VENTANITA QUE SOBRA»: a pedido de la persona, el
 // formulario «Vincular un título a mano» se retira de la pantalla — la
 // vinculación a mano YA vive en MangaTrack (su sección de AniList ▸
@@ -1152,8 +1164,15 @@ function tituloLimpio(t) {
 // Título normalizado para comparar: minúsculas, sin acentos y con solo
 // letras y números (los signos y el espaciado de más sobran).
 function normTitulo(s) {
-  const conA = "áàäâãéèëêíìïîóòöôõúùüûñç";
-  const sinA = "aaaaaeeeeiiiiooooouuuunc";
+  // v0.15.17 — LOS TONOS DEL PINYIN: AniList guarda los manhuas chinos
+  // bajo su romanización y a veces lleva tonos («Juese Daolü», «Wǔ
+  // Huáng Tǐzhì»…). La lista de siempre solo cubría los acentos del
+  // español: un título con tonos jamás calzaba con el candidato sin
+  // tonos de la IA o de la fuente. Ahora todos los tonos del pinyin
+  // (ā á ǎ à, ē é ě è, ī í ǐ ì, ō ó ǒ ò, ū ú ǔ ù, ǖ ǘ ǚ ǜ) quedan
+  // planos, igual que los acentos de siempre.
+  const conA = "áàäâãāăǎ" + "éèëêēĕě" + "íìïîīǐ" + "óòöôõōŏǒ" + "úùüûūŭǔ" + "ǖǘǚǜ" + "ñçńǹň";
+  const sinA = "aaaaaaaa" + "eeeeeee" + "iiiiii" + "oooooooo" + "uuuuuuu" + "uuuu" + "nncnn";
   const t = String(s || "").toLowerCase();
   let out = "";
   for (let i = 0; i < t.length; i++) {
@@ -1265,7 +1284,15 @@ const MAPA_TITULOS = {
   // fuente) apuntan a la misma obra.
   "me converti en el villano con el que la heroina esta obsesionada": { al: 199014, mal: 187168 },
   "me converti en el villano con el que la heroe esta obsesionada": { al: 199014, mal: 187168 },
-  "esfuerzo de los profesores": { al: 180972, mal: 0 }
+  "esfuerzo de los profesores": { al: 180972, mal: 0 },
+  // v0.15.17 — la décima tanda (30-dic por la noche): «Cultivo Dual con
+  // mi HAREM de Bellezas Inmortales» está en AniList bajo un pinyin que
+  // nadie adivinaría: «Juese Daolü Dou Shuo Wu Huang Tizhi Wudi»
+  // (绝色道侣都说吾皇体质无敌, MangaDex 553e433d…, la descripción de
+  // Lin Xing es la misma que la ficha de la fuente). Ids verificados
+  // contra el links.al de la ficha oficial de MangaDex; sin enlace de
+  // MAL (la serie no existe allí).
+  "cultivo dual con mi harem de bellezas inmortales": { al: 161417, mal: 0 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más

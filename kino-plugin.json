@@ -2,7 +2,7 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.15.16",
+  "version": "0.15.17",
   "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -240,7 +240,7 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "3e9b3b5897929c58199faeb3dc66b80e92f14b2bad49463150b630eca41b3b4e9dbedec175df964fb45af3b461bbdd8d63a4d577745c57dd473c757ac6202603"
+    "value": "23625304202f32cdd30c9fb9e5b17d74f77d47206317a1e6919f7b6ba7d7b1e42e8cf258b61f07f2ce49d8105825abc39142961d92318436239f6b503aa7d407"
   },
   "consumes": {
     "sia": {
