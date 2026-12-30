@@ -260,7 +260,15 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.15";
+const VERSION = "0.15.16";
+// 0.15.16 «LA VENTANITA QUE SOBRA»: a pedido de la persona, el
+// formulario «Vincular un título a mano» se retira de la pantalla — la
+// vinculación a mano YA vive en MangaTrack (su sección de AniList ▸
+// tocar la serie ▸ vincular), que además enseña los pares aquí por la
+// puerta «aprender»: tenerlo dos veces era ruido. Sin pérdida alguna:
+// el mapa que aprende, la puerta «aprender» (pares solo-MAL incluidos),
+// la red completa de la IA y la cura del almacén de la 0.15.15 quedan
+// intactos.
 // 0.15.15 «LA RED COMPLETA»: el log del 30-dic mostró que los títulos en
 // español de MangaOni (manhuas de cultivo, casi todos) caían TODOS: ni
 // AniList, ni MAL, ni los puentes, ni la IA los hallaban. Cuatro cosas:
@@ -2642,34 +2650,10 @@ export async function screen(arg) {
       ...(hayIA() ? [{ type: "ElevatedButton", icon: "auto_awesome", fill: true,
         labelText: "Asistente IA", labelTextEn: "AI assistant",
         onPressed: "abrirAsistente" }] : []),
-      { type: "Text", text: "Vincular un título a mano", textEn: "Link a title by hand", style: "h3" },
-      { type: "Text",
-        text: "¿Una serie que lees no se marca porque el título en español no coincide? Víncula tú: escribe el título TAL CUAL lo muestra la fuente y el enlace (o el id) de su ficha en AniList o MAL. El par queda aprendido y los próximos capítulos marcan a la primera.",
-        textEn: "A series you read won't mark because its Spanish title doesn't match? Link it yourself: type the title EXACTLY as the source shows it and the link (or id) of its AniList or MAL page. The pair is learned and future chapters mark instantly.",
-        style: "p", color: "muted" },
-      { type: "Form", key: "vincForm", onSubmitted: "vincular", gap: 8, children: [
-        { type: "TextField", key: "titulo", labelText: "Título tal cual lo muestra la fuente",
-          labelTextEn: "Title exactly as the source shows it",
-          hintText: "Ej.: Cultivo Dual con mi HAREM de Bellezas Inmortales",
-          hintTextEn: "E.g.: some Spanish scanlation title",
-          maxLength: 200, required: true },
-        { type: "TextField", key: "ident", labelText: "Enlace o id de AniList o MAL",
-          labelTextEn: "AniList or MAL link or id",
-          hintText: "https://anilist.co/manga/123 · https://myanimelist.net/manga/456 · al:123 · mal:456",
-          hintTextEn: "https://anilist.co/manga/123 · https://myanimelist.net/manga/456 · al:123 · mal:456",
-          maxLength: 200, required: true },
-        { type: "ElevatedButton", icon: "link", labelText: "Guardar vínculo", labelTextEn: "Save link", submit: true }
-      ] },
-      ...(Object.keys(mapaAprendidoLeer()).length ? [
-        { type: "Text", text: "Vínculos aprendidos: " + Object.keys(mapaAprendidoLeer()).length + " (este aparato)",
-          textEn: "Learned links: " + Object.keys(mapaAprendidoLeer()).length + " (this device)",
-          style: "caption", color: "muted" },
-        { type: "TextButton", icon: "delete",
-          labelText: "Borrar los vínculos aprendidos", labelTextEn: "Delete learned links",
-          confirm: "¿Borrar TODOS los vínculos aprendidos en este aparato? Los que enseña MangaTrack se reaprenden solos al leer.",
-          confirmEn: "Delete ALL learned links on this device? The ones MangaTrack teaches are re-learned as you read.",
-          onPressed: "vincBorrar" }
-      ] : []),
+      // v0.15.16 — LA VINCULACIÓN A MANO SE VA DE LA PANTALLA: ya existía
+      // en MangaTrack (su sección de AniList ▸ tocar la serie ▸ vincular),
+      // que además enseña aquí el par por la puerta «aprender» — tenerlo
+      // dos veces era ruido. El mapa que aprende y la puerta quedan intactos.
       ...(hayGestion() ? [
         { type: "Text", text: "Gestionar", textEn: "Manage", style: "h3" },
         { type: "Text",
@@ -2866,46 +2850,9 @@ export async function screenEvent(ev) {
       toastEn: "MyAnimeList session closed on this device; if you pasted an address by hand in Settings, that one stays active" };
   }
 
-  if (nombre === "vincular") {
-    // v0.15.15 — LA VINCULACIÓN A MANO: el formulario de la pantalla.
-    // Acepta el enlace de AniList, el de MAL, «al:123», «mal:456» o un
-    // número pelado (que se toma como AniList). El par entra al mapa que
-    // aprende y los próximos capítulos de esa serie marcan a la primera.
-    const titulo = String(((ev.value || {}).titulo) || "").trim().slice(0, 200);
-    const ident = String(((ev.value || {}).ident) || "").trim().slice(0, 200);
-    if (!titulo || !ident) {
-      return { toast: "Escribe el título de la fuente y el enlace (o id)",
-        toastEn: "Type the source title and the link (or id)" };
-    }
-    let al = 0, mal = 0;
-    let m = null;
-    if ((m = ident.match(/anilist\.co\/manga\/(\d{1,7})/i))) al = parseInt(m[1], 10);
-    else if ((m = ident.match(/myanimelist\.net\/manga\/(\d{1,7})/i))) mal = parseInt(m[1], 10);
-    else if ((m = ident.match(/^al:\s*(\d{1,7})$/i))) al = parseInt(m[1], 10);
-    else if ((m = ident.match(/^mal:\s*(\d{1,7})$/i))) mal = parseInt(m[1], 10);
-    else if (/^\d{1,7}$/.test(ident)) al = parseInt(ident, 10);
-    if (!al && !mal) {
-      return { toast: "No reconocí el enlace: pega https://anilist.co/manga/… o https://myanimelist.net/manga/… (o al:123 / mal:456)",
-        toastEn: "Could not read the link: paste https://anilist.co/manga/… or https://myanimelist.net/manga/… (or al:123 / mal:456)" };
-    }
-    try {
-      const total = aprenderPar(titulo, al, mal);
-      return { state: { vincOk: total },
-        toast: "✓ Vínculo guardado: «" + titulo.slice(0, 40) + "»" + (al ? " → AniList " + al : "") + (mal ? " → MAL " + mal : "") + ". El próximo capítulo marca solo.",
-        toastEn: "✓ Link saved: next chapter marks on its own." };
-    } catch (e) {
-      return { toast: "No se pudo guardar (" + String((e && e.message) || e).slice(0, 60) + ")",
-        toastEn: "Could not save (" + String((e && e.message) || e).slice(0, 60) + ")" };
-    }
-  }
-
-  if (nombre === "vincBorrar") {
-    try { guardarJson("mapaAprendido", {}); } catch (e) { /* almacén */ }
-    kino.log("manga: vínculos aprendidos borrados a mano");
-    return { state: { vincOk: 0 },
-      toast: "Vínculos aprendidos borrados (los que enseña MangaTrack se reaprenden solos al leer)",
-      toastEn: "Learned links deleted (MangaTrack re-teaches its own as you read)" };
-  }
+  // v0.15.16 — los eventos «vincular» y «vincBorrar» se retiraron junto
+  // con el formulario de la pantalla: la vinculación a mano vive en
+  // MangaTrack, que enseña los pares por la puerta «aprender».
 
   if (nombre === "abrirAsistente") {
     if (!hayIA()) {
