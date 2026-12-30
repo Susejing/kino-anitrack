@@ -260,7 +260,32 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.14";
+const VERSION = "0.15.15";
+// 0.15.15 «LA RED COMPLETA»: el log del 30-dic mostró que los títulos en
+// español de MangaOni (manhuas de cultivo, casi todos) caían TODOS: ni
+// AniList, ni MAL, ni los puentes, ni la IA los hallaban. Cuatro cosas:
+// (1) LA IA YA ALIMENTA LA RED ENTERA: sus candidatos (el nombre
+// original) antes iban SOLO a AniList; ahora cada uno se prueba también
+// en el puente de MangaDex, en el de MangaBaka y en la búsqueda de MAL —
+// justo las bases que tragan mejor el inglés y el romaji. (2) El prompt
+// de la IA sabe ahora que puede ser manhua/manhwa/manga y pide hasta 5
+// candidatos (inglés oficial, romanización y nombre nativo). (3) La IA ya
+// no acepta «el primero de la lista»: el hallazgo tiene que calzar con el
+// candidato (vara suave): nada de marcar una parecida por una
+// alucinación. (4) VINCULAR A MANO: la pantalla gana un formulario — el
+// título tal cual lo muestra la fuente y el enlace (o id) de AniList o
+// MAL — que guarda el par en el mapa que aprende: la persona se arregla
+// una serie terca en 10 segundos. Además: la búsqueda de MAL con tope de
+// 10 s (el log la mostró colgada 20 s), y la novena tanda del mapa con
+// ids verificados contra los enlaces oficiales de MangaDex. (5) EL
+// DESCUBRIMIENTO DEL BANCO: TODOS los storage.set del plugin pasaban el
+// ttl como NÚMERO pelado y el contrato de Kino solo acepta {ttlMs} — el
+// set lanzaba en silencio y NADA se guardaba jamás: ni el mapa
+// aprendido, ni los cachés de los puentes, ni los tokens de AniList y
+// MAL (por eso tocaba reautorizar tras cada reinicio y el «sincatalogo»
+// salía cada pocas horas). Ahora guardarJson normaliza el ttl (número u
+// objeto) y los sets directos van con {ttlMs}: el almacén por fin
+// guarda (la misma trampa que tumbó a AniFeed en la ronda del Monitor).
 // 0.15.14 «LA ADUANA DE LA BÚSQUEDA»: el Monitor contó 16 INVALID_OUTPUT
 // de search (6 usuarios). Kino exige id ^[A-Za-z0-9._~-]{1,128}$, título
 // no vacío y póster http(s): un solo ítem que no cumpla tumba la respuesta
@@ -315,9 +340,16 @@ async function fetchJson(url, options) {
 // `value: string` y get devuelve `string | null`. Todo lo estructurado
 // viaja como JSON; el TTL máximo son 30 días (2.592.000.000 ms: uno mayor
 // hace LANZAR a set antes de tocar la entrada).
+// v0.15.15 — LA CAUSA GRANDE DEL BANCO: set solo acepta el ttl como
+// OBJETO {ttlMs}; un número pelado en el tercer argumento LANZA en
+// silencio y NADA se guardaba jamás (ni mapas, ni puentes, ni tokens).
+// Aquí se normaliza: número → {ttlMs}, objeto → tal cual, sin ttl → nada.
 function guardarJson(clave, valor, ttlMs) {
   try {
-    kino.storage.set(clave, JSON.stringify(valor), ttlMs);
+    const opciones = (typeof ttlMs === "number" && ttlMs > 0) ? { ttlMs: ttlMs }
+      : (ttlMs && typeof ttlMs === "object" && typeof ttlMs.ttlMs === "number") ? ttlMs
+      : undefined;
+    kino.storage.set(clave, JSON.stringify(valor), opciones);
     return true;
   } catch (e) {
     kino.log("storage falló:", e.code || "sin código");
@@ -342,7 +374,7 @@ function yaEntregado(id) {
     if (seen.indexOf(id) >= 0) return true;
     seen.push(id);
     while (seen.length > 50) seen.shift();
-    guardarJson("seen", seen, 2500000000); // margen bajo el máximo
+    guardarJson("seen", seen, { ttlMs: 2500000000 }); // margen bajo el máximo
   } catch (e) {
     kino.log("storage falló:", e.code || "sin código");
   }
@@ -860,8 +892,8 @@ async function malToken() {
       // real (en milisegundos), con un mínimo de un minuto.
       const ttl = Math.max(Math.floor((r.expires_in || 3600) * 1000 / 2), 60000);
       try {
-        kino.storage.set("malRefreshTokenRotado", r.refresh_token, 2500000000);
-        kino.storage.set("malAccessToken", r.access_token, ttl);
+        kino.storage.set("malRefreshTokenRotado", r.refresh_token, { ttlMs: 2500000000 });
+        kino.storage.set("malAccessToken", r.access_token, { ttlMs: ttl });
       } catch (e2) { /* cache llena */ }
       kino.log("mal: código canjeado, tokens guardados ✓");
       return r.access_token;
@@ -899,8 +931,8 @@ async function malToken() {
   // renovación, y el token de acceso se cachea la mitad de su vida real.
   const ttl = Math.max(Math.floor((r.expires_in || 3600) * 1000 / 2), 60000);
   try {
-    if (r.refresh_token) kino.storage.set("malRefreshTokenRotado", r.refresh_token, 2500000000);
-    kino.storage.set("malAccessToken", r.access_token, ttl);
+    if (r.refresh_token) kino.storage.set("malRefreshTokenRotado", r.refresh_token, { ttlMs: 2500000000 });
+    kino.storage.set("malAccessToken", r.access_token, { ttlMs: ttl });
   } catch (e2) { /* cache llena */ }
   return r.access_token;
 }
@@ -944,7 +976,7 @@ async function enMAL(malId, { progress, status }) {
 // si no por título. Trae también el progreso actual en AniList
 // (mediaListEntry, solo con token) para no rebajar la lista al releer
 // un capítulo viejo.
-async function resolverManga(anilistId, malId, title, token, alts) {
+async function resolverManga(anilistId, malId, title, token, alts, exigirCalza) {
   await null;
   const headers = token ? { Authorization: "Bearer " + token } : undefined;
   const campos = "id idMal title { romaji english native } synonyms mediaListEntry { progress }";
@@ -975,6 +1007,17 @@ async function resolverManga(anilistId, malId, title, token, alts) {
         body: { json: { query: "query ($s: String) { Page(perPage: 10) { media(search: $s, type: MANGA, isAdult: false) { " + campos + " } } }", variables: { s: title } } }
       });
       media = elegirMedia(r && r.data && r.data.Page && r.data.Page.media, title);
+      // v0.15.15 — EXIGIR CALCE (la llamada de la IA): elegirMedia se
+      // queda con el primero de la lista cuando nadie calza (el ranking
+      // de la búsqueda, de confianza razonable con un título real).
+      // Pero con un candidato IA un «primero de la lista» puede ser una
+      // alucinación que marca una serie parecida: con exigirCalza, el
+      // hallazgo tiene que calzar de verdad (la vara suave) o no hay
+      // hallazgo. El camino de siempre no cambia: exigirCalza solo lo
+      // pide la ronda de la IA.
+      if (media && exigirCalza && !calzaMedia(media, title) && !calzaSuave(media, title)) {
+        media = null;
+      }
       // v0.8.0 — segunda pasada SOLO entre manga +18: con el filtro de
       // siempre (isAdult: false) un manga adulto jamás salía por su
       // nombre — los +18 de LectorXd y compañía. Solo se acepta si el
@@ -1203,7 +1246,18 @@ const MAPA_TITULOS = {
   // (verificado hoy): para esa, solo el puente de MangaBaka.
   "el apocalipsis ya esta aqui": { al: 189981, mal: 180788 },
   "take the fairies of the cultivation world to be invincible": { al: 148617, mal: 0 },
-  "an evil master and his disciples": { al: 154726, mal: 0 }
+  "an evil master and his disciples": { al: 154726, mal: 0 },
+  // v0.15.15 — la novena tanda del log (30-dic, fuente MangaOni): los
+  // manhuas/manhwas con título en español que el resolutor botó y ni la
+  // IA halló. Ids verificados contra los enlaces oficiales de MangaDex
+  // (links.al / links.mal de la ficha). «Esfuerzo De Los Profesores» =
+  // «Tutor's Efforts : A Million-Dollar Mission» / «선생님의 노력»
+  // (AniList 180972; MAL se completa solo con el enlace del media).
+  // Las dos variantes del villano («heroína» y el «heroe» que trae la
+  // fuente) apuntan a la misma obra.
+  "me converti en el villano con el que la heroina esta obsesionada": { al: 199014, mal: 187168 },
+  "me converti en el villano con el que la heroe esta obsesionada": { al: 199014, mal: 187168 },
+  "esfuerzo de los profesores": { al: 180972, mal: 0 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1311,6 +1365,9 @@ async function buscarMangaMAL(titulo) {
     // el título completo.
     const r = await kino.fetch("https://api.myanimelist.net/v2/manga?q=" + encodeURIComponent(String(titulo).slice(0, 64))
       + "&limit=8&fields=id,title,alternative_titles", {
+      // v0.15.15 — tope propio: el log del 30-dic la mostró colgada
+      // («the request took too long») hasta que Kino la cortó.
+      timeoutMs: 10000,
       headers: { Authorization: "Bearer " + (await malToken()) }
     });
     if (!r.ok) { kino.log("manga: búsqueda en MAL HTTP " + r.status); return null; }
@@ -1695,19 +1752,12 @@ export async function proto_manga_markChapter(arg) {
     }
   }
   // v0.15.4 — LA IA AL RESCATE: todo lo demás falló (AniList, +18, otros
-// nombres, MangaDex, MAL, MangaBaka). SusejingIA propone el nombre original y se
-  // reintenta con la vara de siempre. Sin IA, sin cambio alguno.
+  // nombres, MangaDex, MAL, MangaBaka). v0.15.15: la IA ya no alimenta
+  // solo AniList sino la RED ENTERA (iaRonda): sus candidatos se prueban
+  // en los puentes y en MAL, y el hallazgo exige calza. Sin IA, igual.
   if (!manga || (!manga.anilist && !manga.mal)) {
-    const candsIa = await siaCandidatos(title);
-    for (let ci = 0; ci < candsIa.length; ci++) {
-      if (manga && (manga.anilist || manga.mal)) break;
-      let mIa = null;
-      try { mIa = await resolverManga(0, 0, candsIa[ci], anilistToken, null); } catch (eIa) { mIa = null; }
-      if (mIa && (mIa.anilist || mIa.mal)) {
-        manga = mIa;
-        kino.log("manga: la IA dio el nombre original («" + candsIa[ci].slice(0, 50) + "»)");
-      }
-    }
+    const porIa = await iaRonda(title, anilistToken, malListo);
+    if (porIa && (porIa.anilist || porIa.mal)) manga = porIa;
   }
   if (!manga || (!manga.anilist && !manga.mal)) {
     kino.log("manga: no encontrada en AniList («" + title.slice(0, 60) + "»)");
@@ -1778,7 +1828,9 @@ function idsAprendidas(q, conPrefijo) {
   if (!q) return null;
   const m = mapaAprendidoLeer();
   const e = m[q];
-  if (e && Number(e.al) > 0) return { al: Number(e.al), mal: Number(e.mal) || 0 };
+  // v0.15.15 — el par aprendido vale con AniList O con MAL: la
+  // vinculación a mano acepta series que solo existen en MAL.
+  if (e && (Number(e.al) > 0 || Number(e.mal) > 0)) return { al: Number(e.al) || 0, mal: Number(e.mal) || 0 };
   if (!conPrefijo) return null;
   let mejor = null;
   for (const k in m) {
@@ -1786,21 +1838,24 @@ function idsAprendidas(q, conPrefijo) {
       if (!mejor || k.length > mejor.length) mejor = k;
     }
   }
-  return mejor ? { al: Number(m[mejor].al), mal: Number(m[mejor].mal) || 0 } : null;
+  if (!mejor) return null;
+  const v = m[mejor];
+  if (!(Number(v.al) > 0 || Number(v.mal) > 0)) return null;
+  return { al: Number(v.al) || 0, mal: Number(v.mal) || 0 };
 }
 
 // v0.13.4 — LA PUERTA QUE APRENDE. La llama MangaTrack cada vez que una
 // serie queda vinculada con identidad cierta: el par se guarda en el
 // mapa aprendido y las próximas marcas con ese título (vengan de donde
 // vengan, incluso sin ids) resuelven a la primera.
-export async function proto_manga_aprender(arg) {
-  await null;
-  const title = String((arg && arg.title) || "").trim().slice(0, 120);
-  const al = Math.max(0, Math.floor(Number(arg && arg.anilistId) || 0));
-  const mal = Math.max(0, Math.floor(Number(arg && arg.malId) || 0));
-  if (!title || !al) throw new Error("aprender: falta el título o el id de AniList");
+// v0.15.15 — el guardar compartido del mapa que aprende: lo usa la
+// puerta que enseña MangaTrack (proto_manga_aprender) y la vinculación
+// a mano de la pantalla. Acepta AniList, MAL o ambos: la serie que solo
+// vive en MAL también merece aprenderse.
+function aprenderPar(title, al, mal) {
   const q = normTitulo(title);
   if (!q) throw new Error("aprender: título sin letras");
+  if (!al && !mal) throw new Error("aprender: falta el id de AniList o el de MAL");
   const m = mapaAprendidoLeer();
   // v0.13.5 — poda por edad (6 meses) y tope (300). La entrada es
   // PERMANENTE (sin TTL): el máximo del almacén son 30 días, así que la
@@ -1816,8 +1871,18 @@ export async function proto_manga_aprender(arg) {
     for (let i = 0; i < llaves.length - 300; i++) delete m[llaves[i]];
   }
   guardarJson("mapaAprendido", m);
-  kino.log("manga: aprendí «" + title.slice(0, 40) + "» → AniList " + al + " (mapa: " + Object.keys(m).length + ")");
-  return { learned: true, total: Object.keys(m).length, title: title };
+  kino.log("manga: aprendí «" + title.slice(0, 40) + "» → AniList " + al + ", MAL " + mal + " (mapa: " + Object.keys(m).length + ")");
+  return Object.keys(m).length;
+}
+
+export async function proto_manga_aprender(arg) {
+  await null;
+  const title = String((arg && arg.title) || "").trim().slice(0, 120);
+  const al = Math.max(0, Math.floor(Number(arg && arg.anilistId) || 0));
+  const mal = Math.max(0, Math.floor(Number(arg && arg.malId) || 0));
+  if (!title) throw new Error("aprender: falta el título");
+  const total = aprenderPar(title, al, mal);
+  return { learned: true, total: total, title: title };
 }
 
 export async function proto_manga_progress(arg) {
@@ -1955,12 +2020,12 @@ export async function track(event) {
           status: estado === "COMPLETED" ? "completed" : "watching"
         });
         kino.log("mal: actualizado, episodio", progreso);
-        try { kino.storage.set("malEstado", "ok", 2500000000); } catch (e2) { /* cache */ }
+        try { kino.storage.set("malEstado", "ok", { ttlMs: 2500000000 }); } catch (e2) { /* cache */ }
       } catch (e) {
         resultado.mal = false;
         const porque = String(e.status || e.code || e.message).slice(0, 90);
         kino.log("mal falló:", porque);
-        try { kino.storage.set("malEstado", "error " + porque, 2500000000); } catch (e2) { /* cache */ }
+        try { kino.storage.set("malEstado", "error " + porque, { ttlMs: 2500000000 }); } catch (e2) { /* cache */ }
       }
     } else if (malListo) {
       kino.log("mal: sin id de MAL para este anime, omitido");
@@ -2032,7 +2097,7 @@ export async function validateSettings(values) {
   if (tokenDeUrl || tokenAntiguo) {
     try {
       const nombre = await probarTokenAniList(tokenDeUrl || tokenAntiguo);
-      try { kino.storage.set("anilistNombre", nombre, 2500000000); } catch (e2) { /* cache */ }
+      try { kino.storage.set("anilistNombre", nombre, { ttlMs: 2500000000 }); } catch (e2) { /* cache */ }
       kino.log("validación: token de AniList correcto, usuario", nombre);
       return null;
     } catch (e) {
@@ -2092,7 +2157,7 @@ async function probarConexiones() {
   if (token) {
     try {
       const nombre = await probarTokenAniList(token);
-      try { kino.storage.set("anilistNombre", nombre, 2500000000); } catch (e2) { /* cache */ }
+      try { kino.storage.set("anilistNombre", nombre, { ttlMs: 2500000000 }); } catch (e2) { /* cache */ }
       kino.log("anilist: prueba OK, usuario:", nombre);
       partes.push("✓ AniList como " + nombre);
     } catch (e) {
@@ -2114,21 +2179,21 @@ async function probarConexiones() {
       if (!r.ok) {
         let d = "";
         try { d = (r.text() || "").slice(0, 60); } catch (e2) { /* sin cuerpo */ }
-        try { kino.storage.set("malEstado", "error @me " + r.status + " " + d, 2500000000); } catch (e3) { /* cache */ }
+        try { kino.storage.set("malEstado", "error @me " + r.status + " " + d, { ttlMs: 2500000000 }); } catch (e3) { /* cache */ }
         partes.push("✗ MyAnimeList respondió " + r.status);
       } else {
         const j = r.json();
         const nombre = (j && j.name) || (j && j.id) || "tu usuario";
         try {
-          kino.storage.set("malEstado", "ok", 2500000000);
-          kino.storage.set("malNombre", String(nombre), 2500000000);
+          kino.storage.set("malEstado", "ok", { ttlMs: 2500000000 });
+          kino.storage.set("malNombre", String(nombre), { ttlMs: 2500000000 });
         } catch (e3) { /* cache */ }
         kino.log("mal: prueba OK, usuario:", nombre);
         partes.push("✓ MyAnimeList como " + nombre);
       }
     } catch (e) {
       const porque = String(e.status || e.code || e.message).slice(0, 90);
-      try { kino.storage.set("malEstado", "error " + porque.slice(0, 60), 2500000000); } catch (e3) { /* cache */ }
+      try { kino.storage.set("malEstado", "error " + porque.slice(0, 60), { ttlMs: 2500000000 }); } catch (e3) { /* cache */ }
       partes.push("✗ MyAnimeList: " + porque);
     }
   } else if (!codigo) {
@@ -2328,8 +2393,12 @@ async function herramientaLlamar(nombre, args) {
 async function siaCandidatos(title) {
   try {
     if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return [];
+    // v0.15.15 — el prompt sabe de qué puede venir el título (manhua,
+    // manhwa o manga con nombre de scanlation) y pide hasta 5 nombres:
+    // el inglés oficial, la romanización y el nativo. Cada candidato se
+    // prueba después en TODAS las bases (iaRonda), no solo en AniList.
     const rs = await kino.plugins.callAll("sia", "ask", {
-      prompt: "El título «" + title + "» está traducido al español. Devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 3 candidatos del título ORIGINAL de la obra (romaji o inglés), del más probable al menos probable. Sin explicaciones.",
+      prompt: "El título «" + title + "» es el nombre en español que un sitio de scanlation le puso a un manga, manhwa (coreano) o manhua (chino, a menudo de cultivo/xianxia). Adivina la obra y devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 5 candidatos del título ORIGINAL de la obra, del más probable al menos probable: el inglés oficial, la romanización (romaji/pinyin) y el nombre nativo si lo conoces. Sin explicaciones.",
       system: "Eres un ayudante de búsqueda de manga y anime. Respondes solo JSON válido, sin markdown."
     }, { only: ["susejing/susejingia"] });
     const buena = (rs || []).find((e) => e && e.ok && e.value && typeof e.value.text === "string" && e.value.text.trim());
@@ -2339,7 +2408,7 @@ async function siaCandidatos(title) {
     const arr = Array.isArray(o && o.candidatos) ? o.candidatos : [];
     const q0 = normTitulo(title);
     const out = [];
-    for (let i = 0; i < arr.length && out.length < 3; i++) {
+    for (let i = 0; i < arr.length && out.length < 5; i++) {
       const s2 = String(arr[i] || "").trim().slice(0, 120);
       if (!s2 || s2.length < 2 || s2 === title) continue;
       const nq = normTitulo(s2);
@@ -2351,6 +2420,65 @@ async function siaCandidatos(title) {
     }
     return out;
   } catch (e) { return []; }
+}
+
+// v0.15.15 — LA RONDA COMPLETA DE LA IA: los candidatos del nombre
+// original ya no van SOLO a AniList: cada uno se prueba también en el
+// puente de MangaDex, en el de MangaBaka y en la búsqueda de MAL — el
+// inglés y el romaji son justo lo que esas bases tragan mejor (un título
+// en español de scanlation, ni AniList ni MAL ni los puentes lo hallan,
+// como mostró el log del 30-dic con los manhuas de MangaOni). El
+// hallazgo por nombre en AniList exige calce (resolverManga con
+// exigirCalza): nada de marcar una serie parecida por una alucinación de
+// la IA. Los ids de los puentes son metadato verificado, como siempre.
+async function iaRonda(title, anilistToken, malListo) {
+  await null;
+  const cands = await siaCandidatos(title);
+  if (cands.length) {
+    kino.log("manga: la IA propuso " + cands.length + " nombres para «" + title.slice(0, 40) + "»");
+  }
+  for (let ci = 0; ci < cands.length; ci++) {
+    const c = cands[ci];
+    let mIa = null;
+    try { mIa = await resolverManga(0, 0, c, anilistToken, null, true); } catch (eIa) { mIa = null; }
+    if (mIa && (mIa.anilist || mIa.mal)) {
+      kino.log("manga: la IA dio el nombre original («" + c.slice(0, 50) + "»)");
+      return mIa;
+    }
+    const md = await idsMangaDex(c, null);
+    if (md && (md.al || md.mal)) {
+      let media = null;
+      if (md.al) media = await resolverManga(md.al, 0, title, anilistToken);
+      if (!media && md.mal) media = await resolverManga(0, md.mal, title, anilistToken);
+      if (media || (md.mal && malListo)) {
+        kino.log("manga: el puente de MangaDex con el nombre de la IA («" + c.slice(0, 40) + "»)");
+        return media || { anilist: null, mal: md.mal, titulo: title, leido: null };
+      }
+    }
+    const mb = await idsMangaBaka(c, null);
+    if (mb && (mb.al || mb.mal)) {
+      let media = null;
+      if (mb.al) media = await resolverManga(mb.al, 0, title, anilistToken);
+      if (!media && mb.mal) media = await resolverManga(0, mb.mal, title, anilistToken);
+      if (media || (mb.al && anilistToken) || (mb.mal && malListo)) {
+        kino.log("manga: el puente de MangaBaka con el nombre de la IA («" + c.slice(0, 40) + "»)");
+        return media || {
+          anilist: (mb.al && anilistToken) ? mb.al : null,
+          mal: (mb.mal && malListo) ? mb.mal : null,
+          titulo: title, leido: null
+        };
+      }
+    }
+    if (malListo) {
+      const malPorIa = await buscarMangaMAL(c);
+      if (malPorIa) {
+        const media = await resolverManga(0, malPorIa, title, anilistToken);
+        kino.log("manga: MAL con el nombre de la IA («" + c.slice(0, 40) + "»)");
+        return media || { anilist: null, mal: malPorIa, titulo: title, leido: null };
+      }
+    }
+  }
+  return null;
 }
 async function siaResponder(msjs) {
   await null;
@@ -2514,6 +2642,34 @@ export async function screen(arg) {
       ...(hayIA() ? [{ type: "ElevatedButton", icon: "auto_awesome", fill: true,
         labelText: "Asistente IA", labelTextEn: "AI assistant",
         onPressed: "abrirAsistente" }] : []),
+      { type: "Text", text: "Vincular un título a mano", textEn: "Link a title by hand", style: "h3" },
+      { type: "Text",
+        text: "¿Una serie que lees no se marca porque el título en español no coincide? Víncula tú: escribe el título TAL CUAL lo muestra la fuente y el enlace (o el id) de su ficha en AniList o MAL. El par queda aprendido y los próximos capítulos marcan a la primera.",
+        textEn: "A series you read won't mark because its Spanish title doesn't match? Link it yourself: type the title EXACTLY as the source shows it and the link (or id) of its AniList or MAL page. The pair is learned and future chapters mark instantly.",
+        style: "p", color: "muted" },
+      { type: "Form", key: "vincForm", onSubmitted: "vincular", gap: 8, children: [
+        { type: "TextField", key: "titulo", labelText: "Título tal cual lo muestra la fuente",
+          labelTextEn: "Title exactly as the source shows it",
+          hintText: "Ej.: Cultivo Dual con mi HAREM de Bellezas Inmortales",
+          hintTextEn: "E.g.: some Spanish scanlation title",
+          maxLength: 200, required: true },
+        { type: "TextField", key: "ident", labelText: "Enlace o id de AniList o MAL",
+          labelTextEn: "AniList or MAL link or id",
+          hintText: "https://anilist.co/manga/123 · https://myanimelist.net/manga/456 · al:123 · mal:456",
+          hintTextEn: "https://anilist.co/manga/123 · https://myanimelist.net/manga/456 · al:123 · mal:456",
+          maxLength: 200, required: true },
+        { type: "ElevatedButton", icon: "link", labelText: "Guardar vínculo", labelTextEn: "Save link", submit: true }
+      ] },
+      ...(Object.keys(mapaAprendidoLeer()).length ? [
+        { type: "Text", text: "Vínculos aprendidos: " + Object.keys(mapaAprendidoLeer()).length + " (este aparato)",
+          textEn: "Learned links: " + Object.keys(mapaAprendidoLeer()).length + " (this device)",
+          style: "caption", color: "muted" },
+        { type: "TextButton", icon: "delete",
+          labelText: "Borrar los vínculos aprendidos", labelTextEn: "Delete learned links",
+          confirm: "¿Borrar TODOS los vínculos aprendidos en este aparato? Los que enseña MangaTrack se reaprenden solos al leer.",
+          confirmEn: "Delete ALL learned links on this device? The ones MangaTrack teaches are re-learned as you read.",
+          onPressed: "vincBorrar" }
+      ] : []),
       ...(hayGestion() ? [
         { type: "Text", text: "Gestionar", textEn: "Manage", style: "h3" },
         { type: "Text",
@@ -2556,7 +2712,7 @@ export async function screenEvent(ev) {
       const t = tokenAniList();
       if (t && !kino.storage.get("anilistNombre")) {
         const n = await probarTokenAniList(t);
-        try { kino.storage.set("anilistNombre", n, 2500000000); } catch (e2) { /* cache */ }
+        try { kino.storage.set("anilistNombre", n, { ttlMs: 2500000000 }); } catch (e2) { /* cache */ }
         return { state: { alNombre: n } };
       }
     } catch (e) { /* la red no ayudó: queda «tu cuenta», no es error */ }
@@ -2571,8 +2727,8 @@ export async function screenEvent(ev) {
           const j = resp.json();
           const n = String((j && (j.name || j.id)) || "tu usuario");
           try {
-            kino.storage.set("malNombre", n, 2500000000);
-            kino.storage.set("malEstado", "ok", 2500000000);
+            kino.storage.set("malNombre", n, { ttlMs: 2500000000 });
+            kino.storage.set("malEstado", "ok", { ttlMs: 2500000000 });
           } catch (e2) { /* cache */ }
           return { state: { malNombre: n } };
         }
@@ -2619,10 +2775,10 @@ export async function screenEvent(ev) {
       return { toast: "Quedó sin sesión: la ventanita terminó sin el token (¿cancelaste la autorización?)",
         toastEn: "No session saved: the window finished without the token (did you cancel?)" };
     }
-    try { kino.storage.set("alTokenAuto", token, 2500000000); } catch (e2) { /* almacén lleno */ }
+    try { kino.storage.set("alTokenAuto", token, { ttlMs: 2500000000 }); } catch (e2) { /* almacén lleno */ }
     try {
       const nombreAL = await probarTokenAniList(token);
-      try { kino.storage.set("anilistNombre", nombreAL, 2500000000); } catch (e3) { /* cache */ }
+      try { kino.storage.set("anilistNombre", nombreAL, { ttlMs: 2500000000 }); } catch (e3) { /* cache */ }
       return { state: { alNombre: nombreAL }, toast: "✓ AniList como " + nombreAL, toastEn: "✓ AniList as " + nombreAL };
     } catch (e) {
       try { kino.storage.remove("alTokenAuto"); } catch (e3) { /* cache */ }
@@ -2663,7 +2819,7 @@ export async function screenEvent(ev) {
       return { toast: "Quedó sin sesión: la ventanita terminó sin el código (¿cancelaste la autorización?)",
         toastEn: "No session saved: the window finished without the code (did you cancel?)" };
     }
-    try { kino.storage.set("malCodigoAuto", codigo, 2500000000); } catch (e2) { /* almacén lleno */ }
+    try { kino.storage.set("malCodigoAuto", codigo, { ttlMs: 2500000000 }); } catch (e2) { /* almacén lleno */ }
     try {
       // El código es de un solo uso: se canjea aquí mismo y, si sirve, se
       // pregunta por el nombre para el «✓ sesión como …» de la tarjeta.
@@ -2672,21 +2828,21 @@ export async function screenEvent(ev) {
         headers: { Authorization: "Bearer " + t }
       });
       if (!resp.ok) {
-        try { kino.storage.set("malEstado", "error @me " + resp.status, 2500000000); } catch (e3) { /* cache */ }
+        try { kino.storage.set("malEstado", "error @me " + resp.status, { ttlMs: 2500000000 }); } catch (e3) { /* cache */ }
         return { toast: "MAL respondió " + resp.status + ": toca «Probar conexión» para confirmar",
           toastEn: "MAL answered " + resp.status + ": tap Test connection to confirm" };
       }
       const j = resp.json();
       const nombreMAL = String((j && (j.name || j.id)) || "tu usuario");
       try {
-        kino.storage.set("malEstado", "ok", 2500000000);
-        kino.storage.set("malNombre", nombreMAL, 2500000000);
+        kino.storage.set("malEstado", "ok", { ttlMs: 2500000000 });
+        kino.storage.set("malNombre", nombreMAL, { ttlMs: 2500000000 });
       } catch (e3) { /* cache */ }
       return { state: { malNombre: nombreMAL }, toast: "✓ MyAnimeList como " + nombreMAL,
         toastEn: "✓ MyAnimeList as " + nombreMAL };
     } catch (e) {
       const porque = String((e && (e.status || e.code || e.message)) || "sin detalle").slice(0, 90);
-      try { kino.storage.set("malEstado", "error " + porque.slice(0, 60), 2500000000); } catch (e3) { /* cache */ }
+      try { kino.storage.set("malEstado", "error " + porque.slice(0, 60), { ttlMs: 2500000000 }); } catch (e3) { /* cache */ }
       return { toast: "MAL rechazó el canje (" + porque + "): quedó sin sesión",
         toastEn: "MAL rejected the exchange (" + porque + "): no session saved" };
     }
@@ -2708,6 +2864,47 @@ export async function screenEvent(ev) {
     return { state: { malNombre: "" },
       toast: "Sesión de MyAnimeList cerrada en este aparato; si pegaste una dirección a mano en Ajustes, esa sigue activa",
       toastEn: "MyAnimeList session closed on this device; if you pasted an address by hand in Settings, that one stays active" };
+  }
+
+  if (nombre === "vincular") {
+    // v0.15.15 — LA VINCULACIÓN A MANO: el formulario de la pantalla.
+    // Acepta el enlace de AniList, el de MAL, «al:123», «mal:456» o un
+    // número pelado (que se toma como AniList). El par entra al mapa que
+    // aprende y los próximos capítulos de esa serie marcan a la primera.
+    const titulo = String(((ev.value || {}).titulo) || "").trim().slice(0, 200);
+    const ident = String(((ev.value || {}).ident) || "").trim().slice(0, 200);
+    if (!titulo || !ident) {
+      return { toast: "Escribe el título de la fuente y el enlace (o id)",
+        toastEn: "Type the source title and the link (or id)" };
+    }
+    let al = 0, mal = 0;
+    let m = null;
+    if ((m = ident.match(/anilist\.co\/manga\/(\d{1,7})/i))) al = parseInt(m[1], 10);
+    else if ((m = ident.match(/myanimelist\.net\/manga\/(\d{1,7})/i))) mal = parseInt(m[1], 10);
+    else if ((m = ident.match(/^al:\s*(\d{1,7})$/i))) al = parseInt(m[1], 10);
+    else if ((m = ident.match(/^mal:\s*(\d{1,7})$/i))) mal = parseInt(m[1], 10);
+    else if (/^\d{1,7}$/.test(ident)) al = parseInt(ident, 10);
+    if (!al && !mal) {
+      return { toast: "No reconocí el enlace: pega https://anilist.co/manga/… o https://myanimelist.net/manga/… (o al:123 / mal:456)",
+        toastEn: "Could not read the link: paste https://anilist.co/manga/… or https://myanimelist.net/manga/… (or al:123 / mal:456)" };
+    }
+    try {
+      const total = aprenderPar(titulo, al, mal);
+      return { state: { vincOk: total },
+        toast: "✓ Vínculo guardado: «" + titulo.slice(0, 40) + "»" + (al ? " → AniList " + al : "") + (mal ? " → MAL " + mal : "") + ". El próximo capítulo marca solo.",
+        toastEn: "✓ Link saved: next chapter marks on its own." };
+    } catch (e) {
+      return { toast: "No se pudo guardar (" + String((e && e.message) || e).slice(0, 60) + ")",
+        toastEn: "Could not save (" + String((e && e.message) || e).slice(0, 60) + ")" };
+    }
+  }
+
+  if (nombre === "vincBorrar") {
+    try { guardarJson("mapaAprendido", {}); } catch (e) { /* almacén */ }
+    kino.log("manga: vínculos aprendidos borrados a mano");
+    return { state: { vincOk: 0 },
+      toast: "Vínculos aprendidos borrados (los que enseña MangaTrack se reaprenden solos al leer)",
+      toastEn: "Learned links deleted (MangaTrack re-teaches its own as you read)" };
   }
 
   if (nombre === "abrirAsistente") {
