@@ -260,7 +260,14 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.13";
+const VERSION = "0.15.14";
+// 0.15.14 «LA ADUANA DE LA BÚSQUEDA»: el Monitor contó 16 INVALID_OUTPUT
+// de search (6 usuarios). Kino exige id ^[A-Za-z0-9._~-]{1,128}$, título
+// no vacío y póster http(s): un solo ítem que no cumpla tumba la respuesta
+// entera. Ahora cada ítem del catálogo pasa la aduana (el malo se omite, la
+// búsqueda sigue con los sanos), los ids se deduplican y el póster solo
+// viaja si es http(s) de verdad. Además fetchJson gana timeout propio de
+// 10 s: una llamada de AniList colgada ya no se come el presupuesto.
 
 // El Client ID de la app PÚBLICA de MyAnimeList del autor (la misma del
 // botón "Iniciar sesión con MyAnimeList"). Es de tipo Android y no tiene
@@ -283,7 +290,11 @@ const MAL_AUTH_URL = "https://myanimelist.net/v1/oauth2/authorize?response_type=
 // En un fallo HTTP se lee el cuerpo de la respuesta para saber qué dijo el
 // servidor: AniList explica en un campo "validation" qué campo rechazó y por qué.
 async function fetchJson(url, options) {
-  const r = await kino.fetch(url, options);
+  // 0.15.14 — timeout propio: 10 s por defecto (las llamadas de AniList
+  // colgadas se comían el presupuesto del job o del evento).
+  const o = options || {};
+  if (o.timeoutMs === undefined) o.timeoutMs = 10000;
+  const r = await kino.fetch(url, o);
   if (!r.ok) {
     let detalle = "http " + r.status;
     try {
@@ -2167,13 +2178,28 @@ export async function search(query) {
   const q = String((query && query.q) || "").slice(0, 256);
   try {
     const page = await kino.catalog.search({ q, limit: 20 });
-    return (page.items || []).map((it) => ({
-      id: clipTxt(it.id, 128),
-      ref: clipTxt((it.data && it.data.al) || it.id, 128),
-      title: clipTxt(it.title, 200),
-      kind: "series",
-      poster: (it.data && it.data.cover) || undefined
-    }));
+    // 0.15.14 — SANEAMIENTO: el Monitor contó 16 INVALID_OUTPUT de
+    // search (6 usuarios). Kino exige id ^[A-Za-z0-9._~-]{1,128}$,
+    // título no vacío y póster http(s); un solo ítem que no cumpla
+    // tumba la respuesta entera. Aquí cada ítem pasa la aduana: el que
+    // no cumpla se omite (la búsqueda sigue con los sanos).
+    const vistos = {};
+    const fuera = [];
+    for (const it of (page.items || [])) {
+      // 0.15.14b — el id NO se recorta: un id recortado ya no existe en
+      // el catálogo y la ficha abriría vacía. El id largo se descarta.
+      const id = String((it && it.id) || "");
+      if (!id || id.length > 128 || !/^[A-Za-z0-9._~-]+$/.test(id)) continue;
+      const ref = clipTxt((it.data && it.data.al) || it.id, 128);
+      const titulo = clipTxt(it.title, 200);
+      if (!ref || !titulo) continue;
+      if (vistos[id]) continue;
+      vistos[id] = 1;
+      const cover = it.data && it.data.cover;
+      const poster = (typeof cover === "string" && /^https?:\/\//.test(cover)) ? cover : undefined;
+      fuera.push({ id: id, ref: ref, title: titulo, kind: "series", poster: poster });
+    }
+    return fuera;
   } catch (e) { return []; }
 }
 
