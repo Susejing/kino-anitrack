@@ -260,7 +260,19 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.21";
+const VERSION = "0.15.22";
+// 0.15.22 «EL OJO MÁS FINO»: la precisión sube otro escalón. (1) La
+// tanda decimocuarta del mapa: seis series más con ids verificados
+// (Yancha Gal no Anjou-san, THE KING de Semo, Diary of an Idol Manager,
+// Sign-In for 90,000 Years, Su Tong Xiu Xian y Academy Goinmuri Da
+// Haemeogeum). (2) LA CACHÉ NEGATIVA: un título que nadie halla quemaba
+// 8-12 llamadas en CADA capítulo leído; ahora el fallo se recuerda 3
+// días y la cascada no se repite (si el mapa lo aprende o la serie
+// aparece, el caché se invalida solo). (3) LA IA MÁS DESPIERTA: el
+// prompt de la ronda lleva ahora los otros nombres que la fuente trae,
+// el log cuenta cuando la IA no reconoce la obra, y el anime también
+// tiene su ronda de IA (el nombre original de un título en español ya
+// se busca en AniList y MAL, con el parecido obligatorio de siempre).
 // 0.15.21 «LA TANDA DECIMOTERCERA»: el log de la noche dejó seis series
 // sin marcar y una que bangueaba. Las seis entran al mapa de títulos
 // con ids verificados en vivo: «Mi Esposa Es Una Líder Mahayana»,
@@ -916,6 +928,44 @@ async function resolverAnime(ids, title, temporada) {
       } else if (!resuelto && lista && lista.length) {
         kino.log("resolver: el primero del ranking no se parece al título; no se marca a ciegas");
       }
+      // 6. v0.15.22 — LA IA, la misma ronda del manga: un título en
+      //    español de una fuente de anime pocas veces lo halla AniList
+      //    ni MAL, pero el nombre original (romaji/inglés) sí. Con el
+      //    parecido obligatorio de siempre: un candidato que no comparte
+      //    NI UNA palabra con el título es una alucinación y no se
+      //    prueba en ninguna base. El fallo de la resolución entera ya
+      //    vive 6 h en el caché: la IA no se repite en cada episodio.
+      if (!resuelto) {
+        const cands = await siaCandidatos(title, null);
+        if (cands.length) {
+          kino.log("resolver: la IA propuso " + cands.length + " nombres para «" + String(title).slice(0, 40) + "»");
+        }
+        for (let ci = 0; ci < cands.length && !resuelto; ci++) {
+          const c = cands[ci];
+          if (!parecidoIA(title, c)) continue;
+          const listaIa = await buscarAniListAnime(c);
+          const mIa = calzaListaAnime(listaIa, c);
+          if (mIa) {
+            resuelto = { anilist: mIa.id, mal: mIa.idMal || null };
+            kino.log("resolver: la IA dio el nombre original («" + c.slice(0, 50) + "»)");
+          }
+          if (!resuelto) {
+            const malIa = await buscarAnimeMAL(c);
+            if (malIa) {
+              let aIa = null;
+              try {
+                const r = await fetchJson("https://graphql.anilist.co", {
+                  method: "POST",
+                  body: { json: { query: "query ($idMal: Int) { Media(idMal: $idMal) { id } }", variables: { idMal: malIa } } }
+                });
+                if (r.data && r.data.Media) aIa = r.data.Media.id;
+              } catch (e) { /* queda el id de MAL */ }
+              resuelto = { anilist: aIa, mal: malIa };
+              kino.log("resolver: MAL con el nombre de la IA («" + c.slice(0, 40) + "»)");
+            }
+          }
+        }
+      }
       if (resuelto) andarTemporada = true;
     }
   }
@@ -1454,7 +1504,29 @@ const MAPA_TITULOS = {
   "sobreviviendo en un juego de terror de rpg maker": { al: 215901, mal: 196087 },
   "mahou to hajimeru rpg": { al: 200004, mal: 187725 },
   "soy un magnate en el otro mundo": { al: 162977, mal: 0 },
-  "mi harem me hizo ntr con el heroe re": { al: 0, mal: 177999 }
+  "mi harem me hizo ntr con el heroe re": { al: 0, mal: 177999 },
+  // v0.15.22 — la tanda decimocuarta (31-dic, segunda pasada del log de la
+  // mañana): ids verificados en vivo contra AniList/MAL y la API de
+  // MangaBaka (que ahora también se consulta por el nombre coreano/chino).
+  // «Yancha Gal no Anjo-san (Serie)» es «Yancha Gal no Anjou-san» (al
+  // 101315 / mal 111357: el lector la escribe sin la u y con el adorno
+  // «(Serie)»; la llave corta calza por prefijo); «La Reina del Ring» es
+  // «THE KING» de Semo (더킹, la boxeadora Kang Ha-na de Naver, al
+  // 213291); «Diario Del Mánager De Ídolos» es «Diary of an Idol Manager»
+  // (el grupo Sepia, al 218228); «Mi Ex Quiere Matarme» es «Sign-In for
+  // 90,000 Years» (签到九万年，前任道侣要砍死我, al 202744); «Speedrun
+  // Para Ser Inmortal» es «Su Tong Xiu Xian» (速通修仙, al 205281); «El
+  // veterano de la academia rompe el juego» es «Academy Goinmuri Da
+  // Haemeogeum» (아카데미 고인물이 다 해먹음, al 221660). Todas sin MAL.
+  // Siguieron fuera por honestidad: «The Girls' Nest», «Mi Streamer
+  // Favorita» y «El Cuñado Más Fuerte De La Historia» (MangaBaka las
+  // conoce PERO sin enlaces a AniList ni MAL: no hay dónde marcar).
+  "yancha gal no anjo san": { al: 101315, mal: 111357 },
+  "la reina del ring": { al: 213291, mal: 0 },
+  "diario del manager de idolos": { al: 218228, mal: 0 },
+  "mi ex quiere matarme": { al: 202744, mal: 0 },
+  "speedrun para ser inmortal": { al: 205281, mal: 0 },
+  "el veterano de la academia rompe el juego": { al: 221660, mal: 0 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1837,6 +1909,14 @@ export async function proto_manga_markChapter(arg) {
       kino.log("manga: mapa de títulos («" + title.slice(0, 40) + "»)");
     }
   }
+  // v0.15.22 — LA CACHÉ NEGATIVA: si hace menos de 3 días que se buscó
+  // este título y ninguna base lo conoció, la cascada no se repite (el
+  // mapa de títulos y los ids del lector mandan: ellos siempre ganan).
+  if (!Number(arg && arg.anilistId) && !Number(arg && arg.malId)
+    && (sinHallazgoFresco(normTitulo(title)) || (limpio && sinHallazgoFresco(normTitulo(limpio))))) {
+    kino.log("manga: sin hallazgo hace menos de 3 días («" + title.slice(0, 40) + "»): no se repite la cascada");
+    return { marked: false, reason: "no-encontrada", title: title };
+  }
   const anilistToken = tokenAniList();
   let malListo = false;
   try {
@@ -1956,10 +2036,12 @@ export async function proto_manga_markChapter(arg) {
   // solo AniList sino la RED ENTERA (iaRonda): sus candidatos se prueban
   // en los puentes y en MAL, y el hallazgo exige calza. Sin IA, igual.
   if (!manga || (!manga.anilist && !manga.mal)) {
-    const porIa = await iaRonda(title, anilistToken, malListo);
+    const porIa = await iaRonda(title, anilistToken, malListo, alts);
     if (porIa && (porIa.anilist || porIa.mal)) manga = porIa;
   }
   if (!manga || (!manga.anilist && !manga.mal)) {
+    // v0.15.22 — el fallo se recuerda: la próxima vez no se quema la cascada.
+    sinHallazgoGuardar(title);
     kino.log("manga: no encontrada en AniList («" + title.slice(0, 60) + "»)");
     return { marked: false, reason: "no-encontrada", title: title };
   }
@@ -2071,6 +2153,9 @@ function aprenderPar(title, al, mal) {
     for (let i = 0; i < llaves.length - 300; i++) delete m[llaves[i]];
   }
   guardarJson("mapaAprendido", m);
+  // v0.15.22 — si la caché negativa tenía este título como «no existe»,
+  // ahora existe: se invalida en el mismo paso.
+  sinHallazgoBorrar(title);
   kino.log("manga: aprendí «" + title.slice(0, 40) + "» → AniList " + al + ", MAL " + mal + " (mapa: " + Object.keys(m).length + ")");
   return Object.keys(m).length;
 }
@@ -2116,6 +2201,45 @@ function marcarIdMuerto(al) {
     (borre ? " y desaprendí " + borre + " par(es) que apuntaba(n) a él" : ""));
 }
 
+// v0.15.22 — LA CACHÉ NEGATIVA. Un título que ninguna base halla quemaba
+// la cascada entera (AniList, +18, otros nombres, MangaDex, MAL,
+// MangaBaka, IA: 8-12 llamadas) en CADA capítulo leído — el log del
+// 31-dic muestra seis pasadas completas para la misma serie en dos
+// horas. El fallo se recuerda 3 días y la cascada no se repite; si el
+// mapa aprende el título, o la serie aparece en AniList/MAL y los 3
+// días vencen, todo vuelve a intentarse solo. La entrada no vence
+// nunca dentro del JSON (el TTL del almacén no llega): la edad se mide
+// contra el ts guardado.
+function sinHallazgoLeer() {
+  const m = leerJson("sinHallazgo");
+  return (m && typeof m === "object") ? m : {};
+}
+function sinHallazgoFresco(q) {
+  if (!q) return false;
+  const e = sinHallazgoLeer()[q];
+  return !!(e && e.ts && Date.now() - e.ts < 72 * 3600000);
+}
+function sinHallazgoGuardar(title) {
+  const q = normTitulo(title);
+  if (!q) return;
+  const m = sinHallazgoLeer();
+  m[q] = { ts: Date.now(), t: String(title || "").slice(0, 80) };
+  const llaves = Object.keys(m);
+  if (llaves.length > 200) {
+    llaves.sort(function (a, b) { return (m[b].ts || 0) - (m[a].ts || 0); });
+    for (let i = 200; i < llaves.length; i++) delete m[llaves[i]];
+  }
+  guardarJson("sinHallazgo", m);
+}
+function sinHallazgoBorrar(title) {
+  const q = normTitulo(title);
+  if (!q) return;
+  const m = sinHallazgoLeer();
+  if (!m[q]) return;
+  delete m[q];
+  guardarJson("sinHallazgo", m);
+}
+
 export async function proto_manga_aprender(arg) {
   await null;
   const title = String((arg && arg.title) || "").trim().slice(0, 120);
@@ -2144,6 +2268,11 @@ export async function proto_manga_progress(arg) {
       kino.log("progress: mapa de títulos («" + title.slice(0, 40) + "»)");
     }
   }
+  // v0.15.22 — la misma caché negativa del marcado: sin cascada repetida.
+  if (!anilistId && !malId && sinHallazgoFresco(normTitulo(title))) {
+    kino.log("progress: sin hallazgo hace menos de 3 días («" + title.slice(0, 40) + "»)");
+    return { found: false, reason: "no-encontrada", title: title };
+  }
   const anilistToken = tokenAniList();
   let malListo = false;
   try {
@@ -2160,6 +2289,8 @@ export async function proto_manga_progress(arg) {
     manga = await resolverManga(0, 0, limpio, anilistToken, alts);
   }
   if (!manga || (!manga.anilist && !manga.mal)) {
+    // v0.15.22 — la caché negativa también se alimenta desde aquí.
+    sinHallazgoGuardar(title);
     kino.log("progress: no encontrada («" + title.slice(0, 60) + "»)");
     return { found: false, reason: "no-encontrada", title: title };
   }
@@ -2631,15 +2762,28 @@ async function herramientaLlamar(nombre, args) {
 // por el mismo emparejamiento exigente de resolverManga. Sin
 // SusejingIA instalada, o ante cualquier falla, devuelve [] y el flujo
 // queda exactamente como antes.
-async function siaCandidatos(title) {
+async function siaCandidatos(title, alts) {
   try {
-    if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") return [];
+    if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") {
+      // v0.15.22 — antes este silencio era invisible: la ronda de la IA
+      // no corría y el log no decía por qué. Ahora sí.
+      kino.log("manga: sin plugin de IA (sia): la ronda de nombres originales no corre");
+      return [];
+    }
     // v0.15.15 — el prompt sabe de qué puede venir el título (manhua,
     // manhwa o manga con nombre de scanlation) y pide hasta 5 nombres:
     // el inglés oficial, la romanización y el nativo. Cada candidato se
     // prueba después en TODAS las bases (iaRonda), no solo en AniList.
+    // v0.15.22 — LOS OTROS NOMBRES viajan con el título: la fuente suele
+    // traer el romaji o el inglés oficial entre sus metadatos, y con
+    // ellos la IA reconoce la obra mucho más seguido (y propone el
+    // nativo, el que AniList, MangaDex y MangaBaka tragan mejor).
+    const otros = (Array.isArray(alts) ? alts : [])
+      .map((s) => String(s || "").trim()).filter(Boolean).slice(0, 3);
     const rs = await kino.plugins.callAll("sia", "ask", {
-      prompt: "El título «" + title + "» es el nombre en español que un sitio de scanlation le puso a un manga, manhwa (coreano) o manhua (chino, a menudo de cultivo/xianxia). Adivina la obra y devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 5 candidatos del título ORIGINAL de la obra, del más probable al menos probable: el inglés oficial, la romanización (romaji/pinyin) y el nombre nativo si lo conoces. Si NO la reconoces con seguridad, devuelve {\"candidatos\": []}: una obra parecida marcada por error es peor que no marcar nada. Sin explicaciones.",
+      prompt: "El título «" + title + "» es el nombre en español que un sitio de scanlation le puso a un manga, manhwa (coreano) o manhua (chino, a menudo de cultivo/xianxia)." +
+        (otros.length ? " La fuente también trae estos otros nombres: " + otros.join("; ") + "." : "") +
+        " Adivina la obra y devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 5 candidatos del título ORIGINAL de la obra, del más probable al menos probable: el inglés oficial, la romanización (romaji/pinyin) y el nombre nativo si lo conoces. Si NO la reconoces con seguridad, devuelve {\"candidatos\": []}: una obra parecida marcada por error es peor que no marcar nada. Sin explicaciones.",
       system: "Eres un ayudante de búsqueda de manga y anime. Respondes solo JSON válido, sin markdown."
     }, { only: ["susejing/susejingia"] });
     const buena = (rs || []).find((e) => e && e.ok && e.value && typeof e.value.text === "string" && e.value.text.trim());
@@ -2723,11 +2867,18 @@ function parecidoIA(a, b) {
   }
   return false;
 }
-async function iaRonda(title, anilistToken, malListo) {
+async function iaRonda(title, anilistToken, malListo, alts) {
   await null;
-  const cands = await siaCandidatos(title);
+  // v0.15.22 — los otros nombres de la fuente acompañan al título en el
+  // pedido a la IA (siaCandidatos los mete en el prompt).
+  const cands = await siaCandidatos(title, alts);
   if (cands.length) {
     kino.log("manga: la IA propuso " + cands.length + " nombres para «" + title.slice(0, 40) + "»");
+  } else {
+    // v0.15.22 — el silencio de antes no decía nada: ahora el log cuenta
+    // que la IA corrió y no reconoció la obra (distingue «no existe en
+    // ninguna base» de «la IA no la reconoció todavía»).
+    kino.log("manga: la IA no reconoció «" + title.slice(0, 40) + "» (sin candidatos)");
   }
   for (let ci = 0; ci < cands.length; ci++) {
     const c = cands[ci];
