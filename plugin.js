@@ -260,7 +260,20 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.22";
+const VERSION = "0.15.23";
+// 0.15.23 «EL TRADUCTOR DE MANGABAKA»: la precisión salta el idioma.
+// (1) La tanda decimoquinta del mapa: cuatro series más con ids
+// verificados (Youth Diary/Cheongchunilgi 155442/179757, Jue Shi
+// Qiangzhe Zhi Xiang Huijia Zhongtian 160142, la versión pinyin de
+// «Me ofrecieron su lealtad…» 189980 y Apocalypse ni Zankou no Koi wo
+// 221826/199061, que llegaba en romaji mayúscula y la llave del mapa
+// de la tanda once no la reconocía). (2) EL TRADUCTOR: cuando MangaBaka
+// conoce la serie pero su ficha no trae enlaces de AniList ni MAL, sus
+// nombres nativos y oficiales (coreano, japonés, chino, inglés) viajan
+// hasta AniList y MAL: el salto español ↔ nativo ya no depende solo de
+// la IA. Con la vara de siempre: calza de verdad, o el nombre ES el
+// native de la ficha hallada (o comparten al menos dos caracteres de la
+// escritura nativa); nada de «el primero de la lista».
 // 0.15.22 «EL OJO MÁS FINO»: la precisión sube otro escalón. (1) La
 // tanda decimocuarta del mapa: seis series más con ids verificados
 // (Yancha Gal no Anjou-san, THE KING de Semo, Diary of an Idol Manager,
@@ -1526,7 +1539,30 @@ const MAPA_TITULOS = {
   "diario del manager de idolos": { al: 218228, mal: 0 },
   "mi ex quiere matarme": { al: 202744, mal: 0 },
   "speedrun para ser inmortal": { al: 205281, mal: 0 },
-  "el veterano de la academia rompe el juego": { al: 221660, mal: 0 }
+  "el veterano de la academia rompe el juego": { al: 221660, mal: 0 },
+  // v0.15.23 — la tanda decimoquinta (1-ene, tercera pasada del log):
+  // ids verificados con la API de MangaBaka, AniShiro y la búsqueda web.
+  // «Diario de la Juventud» es «Youth Diary» (청춘일지, el manhwa de Go
+  // Dabom de Ssorim: al 155442, mal 179757); «El experto sin igual
+  // solo quiere ir a casa y cultivar» es «Jue Shi Qiangzhe Zhi Xiang
+  // Huijia Zhongtian» (绝世强者只想回家种田, el manhua de Chen Fan: al
+  // 160142, sin MAL; la llave calza también cuando la fuente recorta el
+  // título a 40 letras, por el prefijo largo); «Caifu Ziyou Hou, Tamen
+  // Xianshangle Zhong…» es la MISMA serie que «Me ofrecieron su
+  // lealtad…» (al 189980: una fuente la trae en pinyin, la otra en
+  // español); «APOCALYPSE NI ZANKOU NO KOI WO» es «Apocalypse ni Zankou
+  // no Koi wo.» (アポカリプスに惨虐な恋を, al 221826, mal 199061): la
+  // tanda once la guardó bajo el romaji «apokaripusu» y el romaji
+  // mayúscula del lector jamás calzaba. Siguieron fuera por honestidad:
+  // «Sistema de Retorno Múltiple» (末世多倍返还系统: ni AniList ni MAL
+  // la tienen), «You Have Been Defended» (너희들은 변호됐다: novela
+  // coreana sin ficha) y «Moto Shachiku, Saikyou no Maryuu ni Tensei
+  // Shite Yuusha no [Shishou] Yarasete Moraimasu» (demasiado nueva:
+  // cuando MAL la agregue, la caché negativa la reintentará sola).
+  "diario de la juventud": { al: 155442, mal: 179757 },
+  "el experto sin igual solo quiere ir a casa y cultivar": { al: 160142, mal: 0 },
+  "caifu ziyou hou tamen xianshangle": { al: 189980, mal: 0 },
+  "apocalypse ni zankou": { al: 221826, mal: 199061 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1559,6 +1595,46 @@ function idsDelMapa(t) {
 // real («Hyouka», «Kikansha no Mahou…») pasa sin apretar; con un dorama
 // o un video cualquiera que AniList no conoce («Doctor Crush»), el primer
 // resultado del ranking ya no se marca por descarte ciego.
+// v0.15.23 — LA VARA DEL TRADUCTOR. Los nombres que trae la ficha de
+// MangaBaka (el traductor) no son del lector ni de la IA: se prueban
+// con una vara propia. Un nombre latino o romaji calza con la vara de
+// siempre (calzaMedia). Un nombre en escritura nativa (coreano,
+// japonés, chino) solo calza si la ficha hallada LO LLEVA tal cual
+// entre sus nombres (native, romaji, inglés o sinónimo) o comparte con
+// él al menos dos caracteres de esa escritura: el «primero de la
+// lista» no basta cuando el nombre vino de otra base.
+function caracteresCjk(s) {
+  return String(s || "").split("").filter(function (ch) {
+    const c = ch.charCodeAt(0);
+    return (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff)
+      || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff);
+  });
+}
+function calzaNombreBaka(m, nombre) {
+  const n = String(nombre || "").trim();
+  if (!n || !m) return false;
+  if (normTitulo(n)) return calzaMedia(m, n);
+  const suyas = [];
+  if (m.title) suyas.push(m.title.native, m.title.romaji, m.title.english);
+  (Array.isArray(m.synonyms) ? m.synonyms : []).forEach(function (x) { suyas.push(x); });
+  for (let i = 0; i < suyas.length; i++) {
+    const s = String(suyas[i] || "");
+    if (!s) continue;
+    if (s.indexOf(n) >= 0) return true;
+  }
+  const mios = caracteresCjk(n);
+  if (mios.length < 2) return false;
+  for (let i = 0; i < suyas.length; i++) {
+    const cs = caracteresCjk(suyas[i]);
+    let juntos = 0;
+    for (let j = 0; j < cs.length; j++) {
+      if (mios.indexOf(cs[j]) >= 0) juntos++;
+    }
+    if (juntos >= 2) return true;
+  }
+  return false;
+}
+
 function calzaSuave(m, title) {
   if (!m) return false;
   const q = normTitulo(title);
@@ -1603,7 +1679,6 @@ function calzaMedia(m, title) {
 // que llegó (romaji, inglés o sinónimo): si ninguno calza claro se
 // queda con el primero, que es el ranking de la propia búsqueda.
 function elegirMedia(lista, title) {
-  if (!Array.isArray(lista) || !lista.length) return null;
   const q = normTitulo(title);
   if (!q) return lista[0];
   for (let i = 0; i < lista.length; i++) {
@@ -1804,6 +1879,10 @@ async function idsMangaBaka(titulo, alts) {
   if (cache && typeof cache === "object") {
     if (cache.al || cache.mal) return cache;
     if (cache.fallo && Date.now() - cache.fallo < 6 * 3600000) return null;
+    // v0.15.23 — los nombres del traductor también viven en el caché:
+    // la ficha sin enlaces se pidió UNA vez y sus nombres nativos
+    // sirven seis horas sin volver a tocar la API.
+    if (Array.isArray(cache.nombres) && cache.nombres.length) return { al: 0, mal: 0, nombres: cache.nombres };
   }
   // Cadena de términos como en MangaDex: título tal cual, sin signos y
   // los otros nombres del lector (MangaBaka guarda títulos en muchos
@@ -1848,6 +1927,35 @@ async function idsMangaBaka(titulo, alts) {
         if (!al && !mal) {
           kino.log("manga: MangaBaka la conoce («" + String(s.title || "").slice(0, 40) +
             "») pero no está en AniList ni MAL: no hay dónde marcar");
+          // v0.15.23 — EL TRADUCTOR: sin enlaces no hay ids, pero la
+          // ficha trae el nombre NATIVO (coreano, japonés, chino) y los
+          // secundarios oficiales que el lector no mandó: viajan arriba
+          // para que AniList y MAL los prueben. El salto español ↔
+          // nativo era imposible hasta hoy. Se excluyen el propio
+          // título y sus norma-iguales, y se guardan seis horas.
+          const nombresB = [];
+          const qB = normTitulo(t);
+          const empujaB = function (v) {
+            const sB = String(v || "").trim().slice(0, 120);
+            if (!sB || sB.length < 2 || sB === t) return;
+            const nB = normTitulo(sB);
+            if (nB && nB === qB) return;
+            for (let c = 0; c < nombresB.length; c++) {
+              if (nombresB[c] === sB) return;
+              const ncB = normTitulo(nombresB[c]);
+              if (nB && ncB && nB === ncB) return;
+            }
+            nombresB.push(sB);
+          };
+          empujaB(s.native_title);
+          empujaB(s.romanized_title);
+          empujaB(s.title);
+          (Array.isArray(s.secondary_titles) ? s.secondary_titles : []).forEach(function (x) { empujaB(x && (x.title || x)); });
+          if (nombresB.length) {
+            const nombresFin = nombresB.slice(0, 4);
+            try { guardarJson(clave, { nombres: nombresFin }, 21600000); } catch (e2) { /* caché */ }
+            return { al: 0, mal: 0, nombres: nombresFin };
+          }
           break;
         }
         const res = { al: al, mal: mal };
@@ -2028,6 +2136,49 @@ export async function proto_manga_markChapter(arg) {
         manga = { anilist: (mb.al && anilistToken) ? mb.al : null,
           mal: (mb.mal && malListo) ? mb.mal : null, titulo: title, leido: null };
         kino.log("manga: ids del puente de MangaBaka («" + title.slice(0, 40) + "»)");
+      }
+    }
+    // v0.15.23 — EL TRADUCTOR: MangaBaka conoce la serie pero sin ids;
+    // sus nombres nativos y oficiales (coreano, japonés, chino, inglés)
+    // son títulos que el lector no mandó: AniList y MAL los prueban con
+    // la vara del traductor (calza de verdad, el nombre ES el native de
+    // la ficha hallada, o dos caracteres nativos compartidos). El salto
+    // español ↔ nativo ya no depende solo de la IA.
+    else if (mb && Array.isArray(mb.nombres) && mb.nombres.length) {
+      for (let n = 0; n < mb.nombres.length && (!manga || (!manga.anilist && !manga.mal)); n++) {
+        const nombreB = String(mb.nombres[n] || "").trim().slice(0, 120);
+        if (!nombreB || nombreB === title) continue;
+        let mB = null;
+        try {
+          const rB = await fetchJson("https://graphql.anilist.co", {
+            method: "POST",
+            headers: anilistToken ? { Authorization: "Bearer " + anilistToken } : undefined,
+            body: { json: { query: "query ($s: String) { Page(perPage: 10) { media(search: $s, type: MANGA, isAdult: false) { id idMal title { romaji english native } synonyms mediaListEntry { progress } } } }", variables: { s: nombreB } } }
+          });
+          const listaB = (rB && rB.data && rB.data.Page && rB.data.Page.media) || [];
+          const candiB = elegirMedia(listaB, nombreB);
+          if (candiB && calzaNombreBaka(candiB, nombreB)) mB = candiB;
+        } catch (eB) {
+          kino.log("manga: la pasada del traductor falló:", String((eB && eB.message) || eB).slice(0, 100));
+        }
+        if (mB) {
+          manga = {
+            anilist: mB.id || null,
+            mal: mB.idMal || null,
+            titulo: (mB.title && mB.title.romaji) || title,
+            leido: (mB.mediaListEntry && typeof mB.mediaListEntry.progress === "number") ? mB.mediaListEntry.progress : null
+          };
+          kino.log("manga: el puente de MangaBaka trajo el nombre original («" + nombreB.slice(0, 40) + "»)");
+          break;
+        }
+        if (malListo) {
+          const malB = await buscarMangaMAL(nombreB);
+          if (malB) {
+            manga = { anilist: null, mal: malB, titulo: title, leido: null };
+            kino.log("manga: el nombre original de MangaBaka halló el id de MAL («" + nombreB.slice(0, 40) + "»)");
+            break;
+          }
+        }
       }
     }
   }
