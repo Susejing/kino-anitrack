@@ -260,7 +260,19 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.20";
+const VERSION = "0.15.21";
+// 0.15.21 «LA TANDA DECIMOTERCERA»: el log de la noche dejó seis series
+// sin marcar y una que bangueaba. Las seis entran al mapa de títulos
+// con ids verificados en vivo: «Mi Esposa Es Una Líder Mahayana»,
+// «Mi esposa y yo dominamos los Tres Reinos», «Sobreviviendo en un
+// Juego de Terror de RPG Maker», «Mahou to hajimeru RPG», «Soy un
+// magnate en el Otro Mundo» y «Mi Harem Me Hizo NTR Con El Heroe
+// Rencarnado…» (solo existe en MAL). Y la cura del 404 eterno: un id
+// de AniList que responde 404 es una serie que su API esconde
+// (exclusiva o retirada, como la 182741 de «La Reina Demonio
+// transmigró como mi Jefa», que bangueaba desde que el puente la
+// aprendió); ahora ese id queda registrado como muerto, el par
+// aprendido se desaprende y ninguna pasada vuelve a llamarlo.
 // 0.15.20 «EL VECINO DEL PROGRESO»: la ola C llega a AniTrack — su
 // propia pieza en el Inicio del teléfono de Kino 1.2.0 (homeSections,
 // apiVersion 44 por enhancements sobre la base 31: un Kino viejo lo
@@ -1085,6 +1097,10 @@ async function enMAL(malId, { progress, status }) {
 // un capítulo viejo.
 async function resolverManga(anilistId, malId, title, token, alts, exigirCalza) {
   await null;
+  // v0.15.21 — id muerto: AniList esconde de su API a las series
+  // exclusivas o retiradas (el 182741 bangueaba 404 en cada pasada).
+  // Ni gastar la llamada: se sigue por el título, como siempre.
+  if (anilistId && idMuerto(anilistId)) anilistId = 0;
   const headers = token ? { Authorization: "Bearer " + token } : undefined;
   const campos = "id idMal title { romaji english native } synonyms mediaListEntry { progress }";
   let media = null;
@@ -1100,6 +1116,12 @@ async function resolverManga(anilistId, malId, title, token, alts, exigirCalza) 
       // así queda sin explicación (pasó el 16 dic a las 02:37).
       kino.log("manga: resolver por id falló (al " + (anilistId || 0) +
         ", mal " + (malId || 0) + "):", String((e && e.message) || e).slice(0, 120));
+      // v0.15.21 — LA CURA DEL 404 ETERNO: un id que responde 404 es una
+      // serie que la API de AniList esconde (exclusiva o retirada); el
+      // puente la aprendió y desde entonces bangueaba en cada pasada. El
+      // id se registra como muerto y el par aprendido que apunta a él
+      // se DESAPRENDE: la próxima pasada ni lo llama.
+      if (e && e.status === 404 && anilistId) marcarIdMuerto(anilistId);
     }
   }
   // v0.14.0 — si el camino por ids no dio fruto y hay título, SE SIGUE
@@ -1406,7 +1428,33 @@ const MAPA_TITULOS = {
   "soy el rey de los virus": { al: 177363, mal: 0 },
   "sr chica magica": { al: 184163, mal: 176099 },
   "me ofrecieron su lealtad despues de que obtuviera mucho dinero": { al: 189980, mal: 0 },
-  "sr kang": { al: 118518, mal: 0 }
+  "sr kang": { al: 118518, mal: 0 },
+  // v0.15.21 — la decimotercera tanda (31-dic, log de la noche): ids
+  // verificados en vivo contra AniList y MAL. «Mi Esposa Es Una Líder
+  // Mahayana» es 我的妻子是大乘期大佬 (al 193442, MAL no la tiene);
+  // «Mi esposa y yo dominamos los Tres Reinos» es «Ace the Three
+  // Realms with My Wife» (al 205291, sin MAL); «Sobreviviendo en un
+  // Juego de Terror de RPG Maker» es «Surviving a Horror RPG» de
+  // Corea (al 215901 / mal 196087); «Mahou to hajimeru RPG» es como
+  // el lector escribe «Maou to Hajimeru RPG» (al 200004 / mal
+  // 187725); «Soy un magnate en el Otro Mundo» es «Wo Zai Yijie Dang
+  // Daheng» (al 162977, sin MAL); «Mi Harem Me Hizo NTR Con El Heroe
+  // Rencarnado…» solo existe en MAL (mal 177999; la llave corta cubre
+  // el rencarnado/reencarnado del lector por el emparejamiento por
+  // prefijo). Quedaron fuera por honestidad (no existen hoy en
+  // AniList ni MAL): «La Reina Demonio transmigró como mi Jefa» (su
+  // 182741 está escondido de la API), «The Girls' Nest», «Mi Streamer
+  // Favorita», «Mi Ex Quiere Matarme», «Speedrun Para Ser Inmortal»,
+  // «El Cuñado Más Fuerte De La Historia», «El veterano de la
+  // academia rompe el juego», «Sistema de Retorno Múltiple», «Soy un
+  // Magnate Divino, Es Lógico que Sea un Canalla, ¿No?» y las dos
+  // pasadas +18 del arranque del log.
+  "mi esposa es una lider mahayana": { al: 193442, mal: 0 },
+  "mi esposa y yo dominamos los tres reinos": { al: 205291, mal: 0 },
+  "sobreviviendo en un juego de terror de rpg maker": { al: 215901, mal: 196087 },
+  "mahou to hajimeru rpg": { al: 200004, mal: 187725 },
+  "soy un magnate en el otro mundo": { al: 162977, mal: 0 },
+  "mi harem me hizo ntr con el heroe re": { al: 0, mal: 177999 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -1885,6 +1933,9 @@ export async function proto_manga_markChapter(arg) {
   // verificados de ambos cuando existen.
   if (!manga || (!manga.anilist && !manga.mal)) {
     const mb = await idsMangaBaka(title, alts);
+    // v0.15.21 — el al muerto (serie que AniList esconde) no se usa:
+    // aquí el id iba directo a la marca y el 404 era un fallo seguro.
+    if (mb && mb.al && idMuerto(mb.al)) mb.al = 0;
     if (mb && (mb.al || mb.mal)) {
       let media4 = null;
       if (mb.al) media4 = await resolverManga(mb.al, 0, title, anilistToken);
@@ -2022,6 +2073,47 @@ function aprenderPar(title, al, mal) {
   guardarJson("mapaAprendido", m);
   kino.log("manga: aprendí «" + title.slice(0, 40) + "» → AniList " + al + ", MAL " + mal + " (mapa: " + Object.keys(m).length + ")");
   return Object.keys(m).length;
+}
+
+// v0.15.21 — EL CEMENTERIO DE IDS. Un id de AniList que responde 404 es
+// una serie que su API esconde (exclusiva del sitio o retirada: existe
+// en la web pero la API dice «Not Found»). Aprenderlo fue honesto (el
+// enlace venía de un puente) y llamarlo es tirar una llamada que jamás
+// dará fruto. El id se guarda como muerto en el almacén y el par
+// aprendido que apunta a él se desaprende en el mismo paso: la serie
+// vuelve al camino honesto de siempre (título, puentes, IA) sin el
+// bangueo eterno del 404.
+function idsMuertosLeer() {
+  const m = leerJson("idsMuertosAniList");
+  return (m && typeof m === "object") ? m : {};
+}
+function idMuerto(al) {
+  if (!al) return false;
+  const e = idsMuertosLeer()[String(Math.floor(Number(al) || 0))];
+  return !!(e && Number(e.al) > 0);
+}
+function marcarIdMuerto(al) {
+  const n = Math.floor(Number(al) || 0);
+  if (!n) return;
+  const m = idsMuertosLeer();
+  if (m[String(n)]) return;
+  m[String(n)] = { al: n, ts: Date.now() };
+  const llaves = Object.keys(m);
+  if (llaves.length > 60) {
+    llaves.sort(function (a, b) { return (m[a].ts || 0) - (m[b].ts || 0); });
+    for (let i = 0; i < llaves.length - 60; i++) delete m[llaves[i]];
+  }
+  guardarJson("idsMuertosAniList", m);
+  // Y desaprender los pares que apunten a ese id: el mapa que aprende
+  // no debe volver a mandarnos a un 404.
+  const mapa = mapaAprendidoLeer();
+  let borre = 0;
+  for (const k in mapa) {
+    if (mapa[k] && Number(mapa[k].al) === n) { delete mapa[k]; borre++; }
+  }
+  if (borre) guardarJson("mapaAprendido", mapa);
+  kino.log("manga: el id " + n + " de AniList responde 404 (serie que su API esconde): queda registrado como muerto" +
+    (borre ? " y desaprendí " + borre + " par(es) que apuntaba(n) a él" : ""));
 }
 
 export async function proto_manga_aprender(arg) {
@@ -2664,6 +2756,8 @@ async function iaRonda(title, anilistToken, malListo) {
       }
     }
     const mb = await idsMangaBaka(c, null);
+    // v0.15.21 — el al muerto tampoco se usa en la ronda de la IA.
+    if (mb && mb.al && idMuerto(mb.al)) mb.al = 0;
     if (mb && (mb.al || mb.mal)) {
       let media = null;
       if (mb.al) media = await resolverManga(mb.al, 0, title, anilistToken);
