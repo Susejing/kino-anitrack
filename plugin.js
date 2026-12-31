@@ -260,7 +260,32 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.17";
+const VERSION = "0.15.18";
+// 0.15.18 «EL SEMÁFORO Y EL PARECIDO»: el log del 31-dic (probando la
+// fuente ZonaTMO) trajo dos culpas nuevas. (1) LA IA ALUCINABA SERIES
+// AJENAS: cuando no conocía la obra, proponía una parecida PERO REAL
+// («Mi ventana de estado está en huelga» → «My Roommate Is a Cat»,
+// «Soy un Magnate Divino…» → «I'm the Evil Lord of an Intergalactic
+// Empire!») y como esa serie SÍ existe en AniList, el hallazgo por
+// título la marcaba igual: TRES series que la persona jamás leyó
+// quedaron en su cuenta con cap 0. Dos curas: el prompt aprende la
+// honestidad (si no la reconoce, devuelve la lista VACÍA) y todo
+// candidato de la IA pasa por parecidoIA — solo se prueba en las bases
+// si se PARECE al título que llegó (una palabra de contenido compartida
+// o una subcadeña de 5 letras): la traducción real comparte
+// vocabulario con el original, la alucinación no comparte nada. (2)
+// ANILIST SATURADA: la cadena dispara muchas búsquedas por capítulo y
+// AniList corta a 30 por minuto: las ráfagas de http 429 del log
+// tiraron series que SÍ estaban («Skill of Lure» quedó solo-MAL a las
+// 00:16 por eso). fetchJson gana EL SEMÁFORO: ante 429 espera 3,5 s y
+// reintenta (hasta 2), y las peticiones siguientes de la ráfaga esperan
+// su turno antes de salir. Además, LA UNDÉCIMA TANDA del mapa, con los
+// títulos de ZonaTMO: «APOCALYPSE NI ZANKOU NO KOI WO» = «Apokaripusu
+// ni Zanko no Koi o.» (al 221826 / mal 199061), «Mi ventana de estado
+// está en huelga» = «My Status Window Went on Strike» (al 189358),
+// «Juese Daolü Dou Shuo Wu Huang Tizhi Wudi» (el pinyin de ZonaTMO) =
+// al 161417 y «Skill of Lure» (al 86214 / mal 88991) — ids verificados
+// contra los enlaces oficiales de MangaDex.
 // 0.15.17 «EL PINYIN QUE NADIE ADIVINA»: la persona leyó «Cultivo
 // Dual con mi HAREM de Bellezas Inmortales» (MangaOni) y no marcaba;
 // la serie ESTÁ en AniList, pero bajo «Juese Daolü Dou Shuo Wu Huang
@@ -334,23 +359,51 @@ const MAL_AUTH_URL = "https://myanimelist.net/v1/oauth2/authorize?response_type=
 
 // En un fallo HTTP se lee el cuerpo de la respuesta para saber qué dijo el
 // servidor: AniList explica en un campo "validation" qué campo rechazó y por qué.
+// v0.15.18 — EL SEMÁFORO DE ANILIST: el log del 31-dic mostró ráfagas
+// de http 429 (Too Many Requests): cada capítulo dispara una cadena de
+// búsquedas (título, pasada +18, otros nombres, candidatos de la IA…)
+// y AniList corta a 30 por minuto — varias series que SÍ estaban
+// caían sin marca. Ahora un 429 se espera 3,5 s y se reintenta (hasta
+// 2 veces), y las peticiones siguientes de la misma ráfaga aguardan
+// su turno antes de salir. Si tras los reintentos sigue saturada, la
+// cadena cae como siempre (MAL y los puentes siguen su curso).
+let anilistHasta = 0;
+function dormir(ms) {
+  const t = Math.max(0, Math.floor(ms) || 0);
+  if (typeof setTimeout !== "function") return Promise.resolve(null);
+  return new Promise(function (res) { setTimeout(res, t); });
+}
 async function fetchJson(url, options) {
   // 0.15.14 — timeout propio: 10 s por defecto (las llamadas de AniList
   // colgadas se comían el presupuesto del job o del evento).
   const o = options || {};
   if (o.timeoutMs === undefined) o.timeoutMs = 10000;
-  const r = await kino.fetch(url, o);
-  if (!r.ok) {
-    let detalle = "http " + r.status;
-    try {
-      const cuerpo = await r.text();
-      if (cuerpo) detalle = detalle + " " + String(cuerpo).slice(0, 500);
-    } catch (e2) { /* sin cuerpo legible */ }
-    const e = new Error(detalle);
-    e.status = r.status;
-    throw e;
+  const esAniList = String(url || "").indexOf("graphql.anilist.co") >= 0;
+  let intentos = 0;
+  while (true) {
+    if (esAniList && anilistHasta > Date.now()) {
+      await dormir(anilistHasta - Date.now() + 30);
+    }
+    const r = await kino.fetch(url, o);
+    if (!r.ok) {
+      if (esAniList && r.status === 429 && intentos < 2) {
+        intentos++;
+        anilistHasta = Date.now() + 3500;
+        kino.log("manga: AniList saturada (429): espera 3,5 s y reintenta (" + intentos + "/2)");
+        await dormir(3500);
+        continue;
+      }
+      let detalle = "http " + r.status;
+      try {
+        const cuerpo = await r.text();
+        if (cuerpo) detalle = detalle + " " + String(cuerpo).slice(0, 500);
+      } catch (e2) { /* sin cuerpo legible */ }
+      const e = new Error(detalle);
+      e.status = r.status;
+      throw e;
+    }
+    return r.json();
   }
-  return r.json();
 }
 
 // Evita entregar dos veces el mismo evento (Kino reintenta; el id es la clave).
@@ -1292,7 +1345,22 @@ const MAPA_TITULOS = {
   // Lin Xing es la misma que la ficha de la fuente). Ids verificados
   // contra el links.al de la ficha oficial de MangaDex; sin enlace de
   // MAL (la serie no existe allí).
-  "cultivo dual con mi harem de bellezas inmortales": { al: 161417, mal: 0 }
+  "cultivo dual con mi harem de bellezas inmortales": { al: 161417, mal: 0 },
+  // v0.15.18 — la undécima tanda (31-dic, fuente ZonaTMO):
+  // «APOCALYPSE NI ZANKOU NO KOI WO» es «Apokaripusu ni Zanko no Koi
+  // o.» (アポカリプスに残光の恋を。, al 221826 / mal 199061); «Mi ventana
+  // de estado está en huelga» (así la titula ZonaTMO) es «My Status
+  // Window Went on Strike» (내 상태창이 파업했다, al 189358 — ya estaba
+  // en el mapa con el nombre que le puso otra traducción); «Juese Daolü
+  // Dou Shuo Wu Huang Tizhi Wudi» es el pinyin con el que ZonaTMO
+  // lista la misma serie de la décima tanda (al 161417); y «Skill of
+  // Lure» entra para no depender de las búsquedas que el 429 botaba
+  // (al 86214 / mal 88991). Ids verificados contra los enlaces
+  // oficiales de MangaDex.
+  "apocalypse ni zankou no koi wo": { al: 221826, mal: 199061 },
+  "mi ventana de estado esta en huelga": { al: 189358, mal: 0 },
+  "juese daolu dou shuo wu huang tizhi wudi": { al: 161417, mal: 0 },
+  "skill of lure": { al: 86214, mal: 88991 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
@@ -2433,7 +2501,7 @@ async function siaCandidatos(title) {
     // el inglés oficial, la romanización y el nativo. Cada candidato se
     // prueba después en TODAS las bases (iaRonda), no solo en AniList.
     const rs = await kino.plugins.callAll("sia", "ask", {
-      prompt: "El título «" + title + "» es el nombre en español que un sitio de scanlation le puso a un manga, manhwa (coreano) o manhua (chino, a menudo de cultivo/xianxia). Adivina la obra y devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 5 candidatos del título ORIGINAL de la obra, del más probable al menos probable: el inglés oficial, la romanización (romaji/pinyin) y el nombre nativo si lo conoces. Sin explicaciones.",
+      prompt: "El título «" + title + "» es el nombre en español que un sitio de scanlation le puso a un manga, manhwa (coreano) o manhua (chino, a menudo de cultivo/xianxia). Adivina la obra y devuelve SOLO un JSON {\"candidatos\": [\"...\"]} con hasta 5 candidatos del título ORIGINAL de la obra, del más probable al menos probable: el inglés oficial, la romanización (romaji/pinyin) y el nombre nativo si lo conoces. Si NO la reconoces con seguridad, devuelve {\"candidatos\": []}: una obra parecida marcada por error es peor que no marcar nada. Sin explicaciones.",
       system: "Eres un ayudante de búsqueda de manga y anime. Respondes solo JSON válido, sin markdown."
     }, { only: ["susejing/susejingia"] });
     const buena = (rs || []).find((e) => e && e.ok && e.value && typeof e.value.text === "string" && e.value.text.trim());
@@ -2466,6 +2534,57 @@ async function siaCandidatos(title) {
 // hallazgo por nombre en AniList exige calce (resolverManga con
 // exigirCalza): nada de marcar una serie parecida por una alucinación de
 // la IA. Los ids de los puentes son metadato verificado, como siempre.
+// v0.15.18 — EL PARECIDO OBLIGATORIO DE LA IA: el log del 31-dic
+// mostró a la IA alucinando series reales pero AJENAS («Mi ventana de
+// estado está en huelga» → «My Roommate Is a Cat»; «Soy un Magnate
+// Divino…» → «I'm the Evil Lord of an Intergalactic Empire!») y como
+// la alucinación EXISTÍA en las bases, se marcaba igual: tres series
+// ajenas con cap 0 en la cuenta de la persona. Un candidato de la IA
+// solo se prueba si se PARECE al título que llegó: la traducción real
+// comparte vocabulario con el original (una palabra de contenido
+// igual, o una subcadeña común de 5 letras); la alucinación no
+// comparte nada. Es una vara de rechazo, no de rescate: si un día la IA
+// propone la obra CIERTA con un nombre sin parentesco visible, esa
+// serie queda para el vínculo a mano — antes el plugin marcaba a
+// ciegas en las ajenas.
+function subLarga(x, y) {
+  let mejor = 0;
+  let prev = [];
+  for (let i = 0; i <= y.length; i++) prev.push(0);
+  for (let i = 0; i < x.length; i++) {
+    const cur = [0];
+    for (let j = 0; j < y.length; j++) {
+      const v = x[i] === y[j] ? (prev[j] + 1) : 0;
+      cur.push(v);
+      if (v > mejor) mejor = v;
+    }
+    prev = cur;
+  }
+  return mejor;
+}
+function parecidoIA(a, b) {
+  const na = normTitulo(a) || "";
+  const nb = normTitulo(b) || "";
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 8 && nb.length >= 8 && (na.indexOf(nb) >= 0 || nb.indexOf(na) >= 0)) return true;
+  const stop = { the: 1, of: 1, and: 1, with: 1, for: 1, that: 1, this: 1, esta: 1,
+    de: 1, la: 1, el: 1, los: 1, las: 1, un: 1, una: 1, en: 1, con: 1,
+    del: 1, al: 1, por: 1, para: 1, que: 1, mi: 1, es: 1, son: 1, muy: 1 };
+  const troza = function (s) {
+    return String(s || "").split(" ").filter(function (t) { return t.length >= 4 && !stop[t]; });
+  };
+  const ta = troza(na), tb = troza(nb);
+  for (let i = 0; i < ta.length; i++) {
+    if (tb.indexOf(ta[i]) >= 0) return true;
+  }
+  for (let i = 0; i < ta.length; i++) {
+    for (let j = 0; j < tb.length; j++) {
+      if (subLarga(ta[i], tb[j]) >= 5) return true;
+    }
+  }
+  return false;
+}
 async function iaRonda(title, anilistToken, malListo) {
   await null;
   const cands = await siaCandidatos(title);
@@ -2474,6 +2593,14 @@ async function iaRonda(title, anilistToken, malListo) {
   }
   for (let ci = 0; ci < cands.length; ci++) {
     const c = cands[ci];
+    // v0.15.18 — EL PARECIDO OBLIGATORIO: un candidato que no comparte
+    // NI UNA palabra de contenido con el título que llegó (ni una
+    // subcadeña de 5 letras) es una alucinación: no se prueba en NINGUNA
+    // base — el log del 31-dic marcó tres series ajenas por ese hueco.
+    if (!parecidoIA(title, c)) {
+      kino.log("manga: la IA propuso «" + c.slice(0, 40) + "» pero no se parece al título: se ignora");
+      continue;
+    }
     let mIa = null;
     try { mIa = await resolverManga(0, 0, c, anilistToken, null, true); } catch (eIa) { mIa = null; }
     if (mIa && (mIa.anilist || mIa.mal)) {
