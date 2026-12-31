@@ -260,7 +260,28 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.18";
+const VERSION = "0.15.19";
+// 0.15.19 «LA DECIMOSEGUNDA TANDA»: la revisión profunda de ZonaTMO que
+// pidió la persona (log del 30-dic 20:10-20:15, ya con la 0.15.18):
+// consulta directa a la API de MangaDex con los títulos en inglés de
+// todo lo que el log no marcaba, verificando ids contra sus ENLACES
+// oficiales (attributes.links.al/mal). Cuatro series entran al mapa:
+// «Soy El Rey De Los Virus» = «Doomsday: Virus Monarch» (al 177363; su
+// título alternativo oficial en MangaDex ES «Apocalipsis total: Soy el
+// Monarca del Virus» y el pt-br «Eu Sou o Rei dos Vírus» — la misma
+// frase que usa ZonaTMO), «SR. Chica Magica» = «Mr. Magical Girl» /
+// 마법소녀 아저씨 (al 184163, mal 176099), «Me ofrecieron su lealtad
+// después de que obtuviera mucho dinero» = «After Becoming Financially
+// Free, They Offered Their Loyalty» (al 189980; su título alternativo
+// inglés es la frase española traducida palabra por palabra) y «Sr.
+// Kang» = «Mr. Kang» / 35세 강무열 (al 118518; única entrada con ese
+// nombre en MangaDex). Las que NO entraron porque no tienen id vivo:
+// «Mi Streamer Favorita» (MangaDex la trae sin enlaces a AniList ni
+// MAL), «La Reina Demonio transmigró como mi Jefa» (MangaDex enlaza al
+// 182741 pero AniList responde 404: entrada muerta), «Mi Esposa Es
+// Una Líder Mahayana» y «Soy un magnate en el Otro Mundo» (candidatos
+// sin calza verificable) y «Mi esposa y yo dominamos los Tres
+// Reinos» / «El Caballero Caído…» (MangaDex no las conoce).
 // 0.15.18 «EL SEMÁFORO Y EL PARECIDO»: el log del 31-dic (probando la
 // fuente ZonaTMO) trajo dos culpas nuevas. (1) LA IA ALUCINABA SERIES
 // AJENAS: cuando no conocía la obra, proponía una parecida PERO REAL
@@ -1360,7 +1381,19 @@ const MAPA_TITULOS = {
   "apocalypse ni zankou no koi wo": { al: 221826, mal: 199061 },
   "mi ventana de estado esta en huelga": { al: 189358, mal: 0 },
   "juese daolu dou shuo wu huang tizhi wudi": { al: 161417, mal: 0 },
-  "skill of lure": { al: 86214, mal: 88991 }
+  "skill of lure": { al: 86214, mal: 88991 },
+  // v0.15.19 — la decimosegunda tanda (31-dic, revisión profunda de
+  // ZonaTMO): ids verificados contra los enlaces oficiales de
+  // MangaDex (attributes.links). «Doomsday: Virus Monarch» trae su
+  // propio título español oficial «Apocalipsis total: Soy el Monarca
+  // del Virus» y el portugués «Eu Sou o Rei dos Vírus»; «Mr. Magical
+  // Girl» es 마법소녀 아저씨; «After Becoming Financially Free, They
+  // Offered Their Loyalty» traduce palabra por palabra el título que
+  // ZonaTMO le puso; «Mr. Kang» es 35세 강무열, única con ese nombre.
+  "soy el rey de los virus": { al: 177363, mal: 0 },
+  "sr chica magica": { al: 184163, mal: 176099 },
+  "me ofrecieron su lealtad despues de que obtuviera mucho dinero": { al: 189980, mal: 0 },
+  "sr kang": { al: 118518, mal: 0 }
 };
 // ¿Este título está en el mapa? Devuelve { al, mal } o null. Segunda
 // pasada por prefijo: si la fuente recorta el título, la llave más
