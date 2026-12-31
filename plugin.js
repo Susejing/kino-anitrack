@@ -260,7 +260,20 @@
 // autorizar en la web y pegar la dirección donde quedó el navegador.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.15.19";
+const VERSION = "0.15.20";
+// 0.15.20 «EL VECINO DEL PROGRESO»: la ola C llega a AniTrack — su
+// propia pieza en el Inicio del teléfono de Kino 1.2.0 (homeSections,
+// apiVersion 44 por enhancements sobre la base 31: un Kino viejo lo
+// ignora y sigue igual). «Tu AniList»: lo que la persona está
+// leyendo o viendo AHORA (MediaListCollection de AniList, CURRENT y
+// REPEATING, la lista fresca primero), en la pestaña Manga trae manga
+// y en la de Anime, anime — la misma pieza sabe de las dos. Cada
+// tarjeta con su portada, su título y su insignia de progreso (Cap. N
+// / Ep. N); el toque abre la ficha de AniList en el navegador (go.url:
+// aquí no hay ficha propia que abrir). Sin sesión iniciada: null
+// honesto (la pieza no está). La cosecha vive 12 h en el almacén
+// (atHs:MANGA / atHs:ANIME) y la pieza pinta sin red el resto del
+// día (una sola llamada corta cuando expira).
 // 0.15.19 «LA DECIMOSEGUNDA TANDA»: la revisión profunda de ZonaTMO que
 // pidió la persona (log del 30-dic 20:10-20:15, ya con la 0.15.18):
 // consulta directa a la API de MangaDex con los títulos en inglés de
@@ -2771,6 +2784,128 @@ function asistenteTree(st) {
       ] }
     ] }
   };
+}
+
+/* ---------- v0.15.20 «EL VECINO DEL PROGRESO»: la pieza del Inicio ----------
+ * homeSection (Kino 1.2.0): «Tu AniList». Aquí no hay bóveda ni
+ * identity (rechazan en estas llamadas): el token es el de siempre
+ * (ventanita o Ajustes), y sin él la pieza no está. */
+
+// La tarjeta de la lista: el estilo de la vitrina de la casa (mat
+// primaryContainer + banda del título en surfaceVariant), la
+// insignia con el progreso y el toque a la ficha de AniList.
+function atHsTarjeta(e, tipo) {
+  const m = (e && e.media) || {};
+  const titulo = String((m.title && (m.title.romaji || m.title.english)) || "").trim();
+  const id = Number(m.id) || 0;
+  const url = String(m.siteUrl || "");
+  if (!titulo) return null;
+  const href = url || (id ? "https://anilist.co/" + (tipo === "ANIME" ? "anime/" : "manga/") + id : "");
+  if (!href) return null;
+  const cover = String((m.coverImage && (m.coverImage.extraLarge || m.coverImage.large)) || "");
+  const prog = Number(e && e.progress) || 0;
+  const card = { type: "Card", flush: true, borderRadius: "large",
+    background: "primaryContainer",
+    onTap: { go: { url: { href: href, title: titulo } } },
+    children: [] };
+  card.children.push({ type: "Column", width: 120, padding: { x: 4, top: 4 }, children: [
+    cover
+      ? { type: "Image", url: cover, aspect: "2:3", fit: "cover", focus: "top", radius: "medium",
+          alt: titulo, altEn: titulo,
+          fallback: { type: "Icon", name: "bookmark", color: "muted" } }
+      : { type: "Icon", name: "bookmark", color: "muted" } ] });
+  card.children.push({ type: "Column", width: 120, background: "surfaceVariant",
+    padding: { x: 8, top: 4, bottom: 8 },
+    children: [{ type: "Text", text: titulo.slice(0, 60), textEn: titulo.slice(0, 60),
+      style: "h5", bold: true, maxLines: 2 }] });
+  if (prog > 0) card.badge = {
+    text: (tipo === "ANIME" ? "Ep. " : "Cap. ") + prog,
+    textEn: (tipo === "ANIME" ? "Ep. " : "Ch. ") + prog };
+  return card;
+}
+
+// El riel de la pieza: 10 como tope, dedup por id de AniList.
+function atHsRiel(entries, tipo) {
+  const cards = [];
+  const vistos = {};
+  for (let i = 0; i < entries.length && cards.length < 10; i++) {
+    const e = entries[i];
+    const k = String((e && e.media && e.media.id) || "");
+    if (!k || vistos[k]) continue;
+    const c = atHsTarjeta(e, tipo);
+    if (!c) continue;
+    vistos[k] = 1;
+    cards.push(c);
+  }
+  if (!cards.length) return null;
+  return { type: "SingleChildScrollView", direction: "horizontal",
+    children: [{ type: "Row", padding: { x: 16 }, gap: 12,
+      crossAxisAlignment: "start", children: cards }] };
+}
+
+// La lista fresca: UNA llamada corta de 4,5 s (el techo de homeSection
+// son 8 s — sin el semáforo de reintentos del tracking, que aquí no
+// cabe; si falla, el caché viejo o null honesto).
+async function atHsPedir(token, tipo) {
+  const r = await kino.fetch("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+    body: { json: { query: "query($t: MediaType) { MediaListCollection(userId: Viewer, type: $t, status_in: [CURRENT, REPEATING], sort: UPDATED_TIME_DESC) { lists { entries { progress media { id title { romaji english } coverImage { extraLarge large } siteUrl } } } } }", variables: { t: tipo } } },
+    timeoutMs: 4500
+  });
+  if (!r.ok) return [];
+  const j = r.json();
+  const lists = (j && j.data && j.data.MediaListCollection &&
+    Array.isArray(j.data.MediaListCollection.lists)) ? j.data.MediaListCollection.lists : [];
+  const entries = [];
+  const vistos = {};
+  for (let i = 0; i < lists.length; i++) {
+    const l = lists[i];
+    if (l && Array.isArray(l.entries)) {
+      for (let k2 = 0; k2 < l.entries.length; k2++) {
+        const e = l.entries[k2];
+        const mid = e && e.media && e.media.id;
+        if (mid) { if (vistos[mid]) continue; vistos[mid] = 1; }
+        entries.push(e);
+      }
+    }
+  }
+  return entries.slice(0, 12);
+}
+
+export async function homeSection(ctx) {
+  await null;
+  try {
+    const c = (ctx && typeof ctx === "object") ? ctx : {};
+    const id = String(c.id || "");
+    if (id !== "anilist") return null;
+    // Sin sesión iniciada la pieza no está (null honesto: el Inicio
+    // re-pregunta en 1 h, y arrancar sesión la trae).
+    let token = "";
+    try { token = tokenAniList(); } catch (eT) { token = ""; }
+    if (!token) return null;
+    const tipo = String(c.tab) === "anime" ? "ANIME" : "MANGA";
+    const clave = "atHs:" + tipo;
+    let entries = null;
+    try {
+      const o = leerJson(clave);
+      if (o && Array.isArray(o.entries) && o.entries.length && o.t &&
+          Date.now() - o.t < 12 * 60 * 60 * 1000) entries = o.entries;
+    } catch (eC) { entries = null; }
+    if (!entries) {
+      try { entries = await atHsPedir(token, tipo); }
+      catch (eP) { kino.log("homeSection anilist: " + String((eP && eP.message) || eP).slice(0, 120)); entries = null; }
+      if (entries && entries.length) {
+        try { guardarJson(clave, { t: Date.now(), entries: entries.slice(0, 12) }, 12 * 60 * 60 * 1000); } catch (eG) { /* el caché es un lujo */ }
+      }
+    }
+    if (!entries || !entries.length) return null;
+    const root = atHsRiel(entries, tipo);
+    return root ? { ttlMinutes: 720, root: root } : null;
+  } catch (e) {
+    try { kino.log("homeSection: " + String((e && e.message) || e).slice(0, 120)); } catch (e2) { /* sin registro */ }
+  }
+  return null;
 }
 
 export async function screen(arg) {

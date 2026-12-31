@@ -2,7 +2,7 @@
   "id": "anitrack",
   "name": "AniTrack — AniList y MAL",
   "author": "Susejing",
-  "version": "0.15.19",
+  "version": "0.15.20",
   "apiVersion": 31,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -10,6 +10,7 @@
   "hosts": [
     "graphql.anilist.co",
     "anilist.co",
+    "s4.anilist.co",
     "api.myanimelist.net",
     "myanimelist.net",
     "arm.haglund.dev",
@@ -240,7 +241,7 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "f2070298b156e7053c3f363f71be8d32672b1fba2893db8b1b4788593603befb57e23d4282e904314a01c8a2fc00fcf0fcb78f5c1f4b8c235b0f1b880f72f60f"
+    "value": "4a5e1646bafd238097346fa22f0d3504c464b6796bd245d4842346a66f7f52ebaf00649de32e70d59ddc40d7dfd0aee7def397049aef4101b6b863902e24f80a"
   },
   "consumes": {
     "sia": {
@@ -253,5 +254,24 @@
   },
   "recommends": [
     "Susejing/SusejingIA"
-  ]
+  ],
+  "enhancements": {
+    "44": {
+      "capabilities": [
+        "homeSections"
+      ],
+      "homeSections": [
+        {
+          "id": "anilist",
+          "title": "Tu AniList",
+          "titleEn": "Your AniList",
+          "icon": "list",
+          "tabs": [
+            "anime",
+            "manga"
+          ]
+        }
+      ]
+    }
+  }
 }
